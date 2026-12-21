@@ -8,10 +8,5 @@
   },
   "engines": {
     "node": ">=18"
-  },
-  "dependencies": {
-    "【entity-express¦canonical_name=express】": "^4.19.2",
-    "【entity-axios¦canonical_name=axios】": "^1.7.2",
-    "@upstash/redis": "^1.34.3"
   }
 }
