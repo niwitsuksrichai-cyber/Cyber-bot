@@ -1,12 +1,15 @@
 {
-  "name": "cyber-bot",
+  "name": "facebook-bot-chudnon",
   "version": "1.0.0",
   "main": "index.js",
-  "type": "commonjs",
   "scripts": {
     "start": "node index.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": "20.x"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "@upstash/redis": "^1.34.3"
   }
 }
