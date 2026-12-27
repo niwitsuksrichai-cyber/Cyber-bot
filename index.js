@@ -17,6 +17,9 @@ const LINE_CHANNEL_ACCESS_TOKEN = (process.env.LINE_CHANNEL_ACCESS_TOKEN || '').
 const LINE_GROUP_ID = (process.env.LINE_GROUP_ID || '').trim();
 const LINE_SLIP_CHANNEL_ACCESS_TOKEN = (process.env.LINE_SLIP_CHANNEL_ACCESS_TOKEN || '').trim();
 const LINE_SLIP_GROUP_ID = (process.env.LINE_SLIP_GROUP_ID || '').trim();
+const LINE_TRACKING_CHANNEL_ACCESS_TOKEN = (process.env.LINE_TRACKING_CHANNEL_ACCESS_TOKEN || '').trim();
+const LINE_TRACKING_GROUP_ID = (process.env.LINE_TRACKING_GROUP_ID || '').trim();
+const LINE_TRACKING_PAGE_NAME = (process.env.LINE_TRACKING_PAGE_NAME || 'เพจชุดนอน').trim();
 const COMMENT_AUTO_REPLY = (process.env.COMMENT_AUTO_REPLY || 'true').toLowerCase() !== 'false';
 const COMMENT_PRIVATE_REPLY = (process.env.COMMENT_PRIVATE_REPLY || 'true').toLowerCase() !== 'false';
 const COMMENT_REPLY_DELAY_MS = Math.max(1000, Number(process.env.COMMENT_REPLY_DELAY_MS) || 5000);
@@ -40,6 +43,7 @@ const COMMENT_INBOX_TEXT = (process.env.COMMENT_INBOX_TEXT || 'สวัสด�
 const BASE_URL = (process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || 'https://test-bot-chudnon-gemini.onrender.com').replace(/\/$/, '');
 const redis = Redis.fromEnv();
 const MEMORY_SECONDS = 72 * 60 * 60;
+const TRACKING_PROFILE_SECONDS = 30 * 24 * 60 * 60;
 const READ_FOLLOWUP_MS = 10 * 60 * 1000;
 const IMAGE_CACHE_SECONDS = 180 * 24 * 60 * 60;
 const CHAT_FIRST_DELAY_MS = Math.max(0, Number(process.env.CHAT_FIRST_DELAY_MS) || 5000);
@@ -794,11 +798,65 @@ function isShipDateQuestion(text){
   const words = ['ส่งของวันไหน','ส่งวันไหน','จัดส่งวันไหน','ส่งให้วันไหน'];
   return words.some(function(w){ return s.includes(w); });
 }
+const THAI_SHORT_MONTHS = ['มค','กพ','มีค','เมย','พค','มิย','กค','สค','กย','ตค','พย','ธค'];
+function formatThaiShortDate(ms){
+  try{
+    const d = new Date(ms || Date.now());
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'numeric' }).formatToParts(d);
+    let day = '';
+    let monthIdx = -1;
+    for(const p of parts){
+      if(p.type === 'day') day = String(parseInt(p.value, 10));
+      if(p.type === 'month') monthIdx = parseInt(p.value, 10) - 1;
+    }
+    if(day && monthIdx >= 0 && monthIdx < 12){
+      return day + ' ' + THAI_SHORT_MONTHS[monthIdx];
+    }
+  } catch(e){}
+  return '';
+}
 function isTrackingQuestion(text){
   if(!text) return false;
   const s = normalizeText(text).toLowerCase();
-  const words = ['เลขพัสดุ','แจ้งเลข','เลขแท็ก','เลขแทรค','เลขแทร็ก','เช็คเลข'];
+  const words = [
+    'เลขพัสดุ','แจ้งเลข','เลขแท็ก','เลขแทรค','เลขแทร็ก','เช็คเลข','เช็กเลข','เลขส่งของ','เลขขนส่ง','ใบส่งของ','บิลส่งของ','สลิปส่งของ','tracking',
+    'ของถึงไหน','พัสดุถึงไหน','สินค้าถึงไหน','ชุดถึงไหน','ถึงไหนแล้ว','ถึงไหนล่ะ','ถึงไหนละ','ถึงไหนคะ','ถึงไหนค่ะ','ถึงไหนครับ','ถึงไหนจ้า','ถึงใหน',
+    'ของอยู่ไหน','พัสดุอยู่ไหน','สินค้าอยู่ไหน','ชุดอยู่ไหน','อยู่ไหนแล้ว','อยุ่ไหนแล้ว','อยู่ใหน','อยุ่ใหน',
+    'นานแล้วไม่ถึง','ไม่ถึงสักที','ไม่ถึงซักที','ยังไม่ถึง','ยังไม่ได้รับ','ยังไม่ได้ของ','ยังไม่มาส่ง','ของยังไม่มา','ไม่มาส่งสักที','ไม่เห็นมาส่ง','ไม่เห็นของ','เมื่อไหร่จะถึง','เมื่อไรจะถึง','เมื่อไหร่จะได้','เมื่อไรจะได้','รอนานแล้ว','ทำไมช้าจัง','ทำไมยังไม่ถึง','ทำไมยังไม่ได้','ทำไมยังไม่ได้รับ','กี่วันแล้วยังไม่','หลายวันแล้วยังไม่','ป่านนี้ยังไม่','จนป่านนี้ยังไม่','ไม่ได้รับของ','ไม่ได้รับพัสดุ','ไม่ได้รับสินค้า',
+    'ส่งของหรือยัง','ส่งหรือยัง','ส่งรึยัง','ส่งหรือย้ง','ส่งให้หรือยัง','ส่งให้รึยัง','ส่งออกมาหรือยัง','ส่งยัง','ส่งของยัง','ส่งแล้วหรือยัง','จัดส่งหรือยัง','จัดส่งรึยัง','จัดส่งยัง','ได้ส่งหรือยัง','ส่งของให้ยัง','ส่งของให้หรือยัง','ส่งให้ยัง','ส่งมารึยัง','ส่งมาหรือยัง','ส่งมายัง','ออกของหรือยัง','แพ็คหรือยัง','แพคหรือยัง','ส่งออกหรือยัง',
+    'ตามของ','ตามพัสดุ','ตามสินค้า','เช็คของ','เช็กของ','เช็คพัสดุ','เช็กพัสดุ','เช็คสถานะ','เช็กสถานะ','ตรวจสอบพัสดุ','ช่วยดูพัสดุ','ช่วยเช็คพัสดุ','ช่วยเช็คให้หน่อย','ช่วยเช็กให้หน่อย','เช็คให้หน่อยว่า','ดูให้หน่อยว่าส่ง'
+  ];
   return words.some(function(w){ return s.includes(w); });
+}
+function hasTrackingHint(text){
+  if(!text) return false;
+  const s = normalizeText(text).toLowerCase().trim();
+  if(s.length < 4) return false;
+  const hints = ['ส่ง','ถึง','พัสดุ','ขนส่ง','สั่งไป','สั่งไว้','รอของ','รอนาน','นานแล้ว','ช้า','วันแล้ว','ได้รับ','ได้ของ','โทรมา','มาส่ง','ไม่เห็น','อยู่ไหน','ถึงไหน','เลข','แทรค','แท็ก','เช็ค','เช็ก','ตามของ','ติดตาม','ป่านนี้','วี่แวว','ตกหล่น'];
+  return hints.some(function(h){ return s.includes(h); });
+}
+async function isTrackingInquiryWithGemini(text){
+  if(!GEMINI_API_KEY || !text) return false;
+  try{
+    const prompt = 'วิเคราะห์ข้อความลูกค้าในแชทเพจขายชุดนอนต่อไปนี้ว่า เป็นการ "ตามของ / สอบถามสถานะพัสดุที่สั่งไปแล้ว / ขอเลขพัสดุ / ของยังไม่ถึง / ส่งของหรือยัง" หรือไม่ ตอบเพียงคำเดียวว่า TRACKING หรือ OTHER ห้ามมีคำอื่น\n'
+      + 'ข้อความ: "' + String(text).replace(/"/g, '').slice(0, 300) + '"\n'
+      + 'เกณฑ์:\n'
+      + '- ตอบ TRACKING หากลูกค้าตามสินค้าที่สั่งไปแล้ว ถามว่าของถึงไหน อยู่ไหน ส่งหรือยัง นานแล้วยังไม่ถึง ขนส่งยังไม่โทรมา ขอเลขพัสดุ หรือให้ช่วยเช็คพัสดุ\n'
+      + '- ตอบ OTHER หากเป็นการสอบถามก่อนซื้อ (เช่น กี่วันถึง ส่งขนส่งอะไร เก็บปลายทางไหม ราคาเท่าไหร่ ไซส์อะไร) หรือกำลังสั่งซื้อ/ส่งที่อยู่/คุยทั่วไป';
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0, maxOutputTokens: 10 } })
+    });
+    const data = await res.json();
+    const txt = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] ? data.candidates[0].content.parts[0].text : '';
+    const verdict = String(txt || '').trim().toUpperCase();
+    console.log('[TRACKING-AI] verdict=' + verdict + ' text=' + String(text).slice(0, 80).replace(/\n/g, ' '));
+    return verdict.includes('TRACKING');
+  } catch(e){
+    console.log('[TRACKING-AI] fail', e.message);
+    return false;
+  }
 }
 function isNotHomeQuestion(text){
   if(!text) return false;
@@ -935,17 +993,142 @@ async function getState(senderId){
     return { history: [], order: { qty: 0, codes: [], stage: 'idle' } };
   }
 }
-async function saveState(senderId, state){
+async function saveState(senderId, state, opts){
   try{
+    const silent = !!(opts && opts.silent);
     const lastHist = state.history && state.history.length ? state.history[state.history.length - 1] : null;
-    if(lastHist && lastHist.role === 'model' && !state.order.declined && !String(lastHist.text || '').includes('ไม่ตอบ')){
+    if(!silent && lastHist && lastHist.role === 'model' && !state.order.declined && !String(lastHist.text || '').includes('ไม่ตอบ')){
       const minBotTime = (state.order.lastUserMsgAt || LAST_USER_MSG_AT.get(senderId) || 0) + 1;
       const recordedBotTime = Math.max(Date.now(), LAST_BOT_REPLY_AT.get(senderId) || 0, minBotTime);
       state.order.lastBotReplyAt = recordedBotTime;
       LAST_BOT_REPLY_AT.set(senderId, recordedBotTime);
     }
-    await redis.set('chat:' + senderId, JSON.stringify({ history: state.history.slice(-10), order: state.order }), { ex: MEMORY_SECONDS });
+    await redis.set('chat:' + senderId, JSON.stringify({ history: state.history.slice(-14), order: state.order }), { ex: MEMORY_SECONDS });
   } catch(e){ console.log('redis save error', e.message); }
+}
+function appendHistoryMerged(history, role, text){
+  const clean = String(text || '').trim().slice(0, 600);
+  if(!clean) return;
+  const last = history.length ? history[history.length - 1] : null;
+  if(last && last.role === role){
+    last.text = (String(last.text || '') + '\n' + clean).slice(-800);
+  } else {
+    history.push({ role: role, text: clean });
+  }
+}
+function syncOrderPassively(order, role, rawText){
+  if(!order || !rawText) return;
+  const text = String(rawText).trim();
+  if(!text) return;
+
+  if(role === 'model'){
+    // แอดมินพิมพ์คุยเองระหว่าง stop -> อัปเดต stage ออเดอร์ตามบริบทเพื่อให้ตอนกด on บอทต่อบทได้เนียน
+    if(text.includes('***') && /\bEnd\b/i.test(text)){
+      order.stage = 'done';
+      order.doneAt = Date.now();
+      order.lineSent = true;
+      return;
+    }
+    if(text.includes('020475444160')){
+      order.payment = 'transfer';
+      order.stage = 'await_transfer_slip';
+      return;
+    }
+    if(text.includes('ตรวจสอบเบอร์โทร')){
+      order.stage = 'await_phone_confirm';
+      return;
+    }
+    if(text.includes('ปลายทางหรือโอน')){
+      order.stage = 'await_payment';
+      return;
+    }
+    if(text.includes('ขอเบอร์โทร') && !text.includes('ที่อยู่')){
+      order.stage = 'await_phone';
+      return;
+    }
+    if((text.includes('รบกวนขอ') && text.includes('ที่อยู่')) || text.includes('ขอที่อยู่')){
+      order.stage = 'await_address';
+      return;
+    }
+    return;
+  }
+
+  // role === 'user' (ลูกค้าพิมพ์มาระหว่าง stop -> เก็บข้อมูลออเดอร์/ที่อยู่/เบอร์/วิธีจ่ายเงียบๆ ไม่ตอบกลับ)
+  order.lastUserMsgAt = Date.now();
+  const phones = extractPhones(text);
+  if(phones.length > 0){
+    order.phone = phones[0];
+    if(phones.length >= 2) order.phone2 = phones[1];
+  }
+  const hasAddr = hasAddressMarker(text);
+  if(hasAddr && (phones.length > 0 || text.split('\n').length >= 2 || text.length > 20)){
+    const parsed = extractNameAndAddress(text, order.name);
+    if(parsed.name) order.name = parsed.name;
+    if(parsed.address){
+      order.address = parsed.address;
+      order.addressSentAt = Date.now();
+      order.addressDateText = formatThaiShortDate(order.addressSentAt);
+      order.remote = isRemote(order.address);
+      order.noMoo = false;
+      order.addrAskCount = 0;
+    }
+  } else if(order.address && text.length <= 25 && /(?:^|\s)(?:หมู่(?:ที่)?|ม\.)\s*\d+/.test(normalizeText(text))){
+    order.address = mergeAddressDetail(order.address, text, ['หมู่']);
+  }
+
+  // อัปเดตรหัส / สี / จำนวน หากลูกค้าเปลี่ยนหรือสั่งเพิ่มระหว่าง stop
+  const swap = extractCodeReplacement(text);
+  if(swap && order.codes && order.codes.length){
+    const idx = order.codes.indexOf(swap.removeCode);
+    if(idx !== -1) order.codes.splice(idx, 1, swap.addCode);
+    else order.codes.push(swap.addCode);
+    order.qty = order.codes.length + (order.colors ? order.colors.length : 0) + (order.dressColors ? order.dressColors.length : 0) + (order.krajomQty || 0);
+    order.total = calcOrderTotal(order).total;
+  } else {
+    const codes = extractCodes(text, { keepDuplicates: true });
+    if(codes.length > 0){
+      const kInfo = extractKrajomOrder(text);
+      if(isAddMore(text)){
+        order.codes = (order.codes || []).concat(codes);
+        if(kInfo.mentioned && !kInfo.remove && kInfo.qty > 0) order.krajomQty = (order.krajomQty || 0) + kInfo.qty;
+      } else {
+        order.codes = codes;
+        order.colors = [];
+        order.dressColors = [];
+        order.krajomQty = (kInfo.mentioned && !kInfo.remove && kInfo.qty > 0) ? kInfo.qty : 0;
+      }
+      order.qty = order.codes.length + (order.colors ? order.colors.length : 0) + (order.dressColors ? order.dressColors.length : 0) + (order.krajomQty || 0);
+      order.total = calcOrderTotal(order).total;
+    } else if(!hasAddr && phones.length === 0){
+      const qty = extractQty(text);
+      if(qty && !isCOD(text) && !isTransfer(text)){
+        if(isAddMore(text) && order.qty) order.qty = order.qty + qty;
+        else if(!order.codes || !order.codes.length) order.qty = qty;
+        order.total = calcOrderTotal(order).total;
+      }
+    }
+  }
+
+  if(!hasAddr && phones.length === 0){
+    if(isTransfer(text)) order.payment = 'transfer';
+    else if(isCOD(text)) order.payment = 'cod';
+  }
+}
+async function recordPausedTurn(customerId, role, text, pageId){
+  try{
+    if(!customerId || !text) return;
+    const state = await getState(customerId);
+    if(pageId) state.order.pageId = pageId;
+    appendHistoryMerged(state.history, role, text);
+    syncOrderPassively(state.order, role, text);
+    await saveState(customerId, state, { silent: true });
+    if(state.order.phone || state.order.addressDateText){
+      await saveTrackingProfile(customerId, { phone: state.order.phone, phone2: state.order.phone2, name: state.order.name, addressSentAt: state.order.addressSentAt, addressDateText: state.order.addressDateText });
+    }
+    console.log('[PAUSED-SYNC-' + (role === 'model' ? 'ADMIN' : 'USER') + '] customer=' + customerId + ' stage=' + state.order.stage + ' text=' + String(text).slice(0, 100).replace(/\n/g, ' '));
+  } catch(e){
+    console.log('recordPausedTurn error', e.message);
+  }
 }
 async function callGeminiText(userText, history){
   if(!GEMINI_API_KEY) throw new Error('no gemini key');
@@ -1042,6 +1225,7 @@ let LAST_EVENT = { pageId: '', senderId: '', time: '-', text: '-', count: 0 };
 let LAST_CAPI = { time: '-', status: 'ยังไม่มียอดซื้อส่งไป', value: 0, senderId: '', detail: '-' };
 let LAST_LINE = { time: '-', status: 'ยังไม่เคยส่งสรุปออเดอร์เข้ากลุ่ม LINE', groupId: LINE_GROUP_ID || '-', detail: '-' };
 let LAST_LINE_SLIP = { time: '-', status: 'ยังไม่เคยส่งสลิปเข้ากลุ่ม LINE', groupId: LINE_SLIP_GROUP_ID || '-', detail: '-' };
+let LAST_LINE_TRACKING = { time: '-', status: 'ยังไม่เคยส่งแจ้งตามของเข้ากลุ่ม LINE', groupId: LINE_TRACKING_GROUP_ID || '-', detail: '-' };
 let LAST_COMMENT = { time: '-', fromName: '-', text: '-', commentId: '-', replyStatus: 'ยังไม่มีคอมเมนต์เข้า', inboxStatus: '-' };
 let LAST_FEED_RAW = { time: '-', detail: 'ยังไม่เคยได้รับสัญญาณ feed จาก Facebook เลย (เช็คการตั้งค่า Webhooks -> Page -> feed)' };
 let LAST_CONTROL = { time: '-', action: 'ยังไม่มีคำสั่ง stop / on', customerId: '-' };
@@ -1050,9 +1234,10 @@ let LAST_IMAGE = { time: '-', status: 'ยังไม่มีการส่�
 let LAST_PAGE_ID = '';
 let AUTO_LINE_GROUP_ID = '';
 let AUTO_LINE_SLIP_GROUP_ID = '';
+let AUTO_LINE_TRACKING_GROUP_ID = '';
 const TEMP_SLIP_CACHE = new Map();
 const FB_NAME_CACHE = new Map();
-let STATS = { received: 0, sentImages: 0, skipped: 0, capiSent: 0, followupSent: 0, lineSent: 0, lineSlipSent: 0, commentReplied: 0, commentPrivateSent: 0, commentHidden: 0, commentAddressCopied: 0 };
+let STATS = { received: 0, sentImages: 0, skipped: 0, capiSent: 0, followupSent: 0, lineSent: 0, lineSlipSent: 0, lineTrackingSent: 0, commentReplied: 0, commentPrivateSent: 0, commentHidden: 0, commentAddressCopied: 0 };
 const STARTED_AT = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' });
 const STARTED_MS = Date.now();
 const LAST_BOT_REPLY_AT = new Map();
@@ -1143,7 +1328,7 @@ async function handleReadEvent(senderId, watermark){
   }
 }
 
-async function loadStats(){ try{ const d = await redis.get('bot:stats'); if(d){ const pr = (typeof d === 'string') ? JSON.parse(d) : d; if(pr && typeof pr.received === 'number') STATS = Object.assign({ received: 0, sentImages: 0, skipped: 0, capiSent: 0, followupSent: 0, lineSent: 0, lineSlipSent: 0, commentReplied: 0, commentPrivateSent: 0, commentHidden: 0, commentAddressCopied: 0 }, pr); } }catch(e){} }
+async function loadStats(){ try{ const d = await redis.get('bot:stats'); if(d){ const pr = (typeof d === 'string') ? JSON.parse(d) : d; if(pr && typeof pr.received === 'number') STATS = Object.assign({ received: 0, sentImages: 0, skipped: 0, capiSent: 0, followupSent: 0, lineSent: 0, lineSlipSent: 0, lineTrackingSent: 0, commentReplied: 0, commentPrivateSent: 0, commentHidden: 0, commentAddressCopied: 0 }, pr); } }catch(e){} }
 async function saveStats(){ try{ await redis.set('bot:stats', JSON.stringify(STATS)); }catch(e){} }
 async function loadLineGroupId(){
   try{
@@ -1204,6 +1389,60 @@ async function getEffectiveLineSlipGroupId(){
     }
   } catch(e){}
   return '';
+}
+async function loadLineTrackingGroupId(){
+  try{
+    const g = await redis.get('bot:line_tracking_group_id');
+    if(g && typeof g === 'string' && g.trim()){
+      AUTO_LINE_TRACKING_GROUP_ID = g.trim();
+      if(!LINE_TRACKING_GROUP_ID) LAST_LINE_TRACKING.groupId = AUTO_LINE_TRACKING_GROUP_ID;
+    }
+  } catch(e){}
+}
+async function saveLineTrackingGroupId(groupId){
+  try{
+    if(!groupId) return;
+    AUTO_LINE_TRACKING_GROUP_ID = String(groupId).trim();
+    await redis.set('bot:line_tracking_group_id', AUTO_LINE_TRACKING_GROUP_ID);
+    LAST_LINE_TRACKING.groupId = LINE_TRACKING_GROUP_ID || AUTO_LINE_TRACKING_GROUP_ID;
+    console.log('[LINE-TRACKING] Saved auto groupId=' + AUTO_LINE_TRACKING_GROUP_ID);
+  } catch(e){ console.log('saveLineTrackingGroupId error', e.message); }
+}
+async function getEffectiveLineTrackingGroupId(){
+  if(LINE_TRACKING_GROUP_ID) return LINE_TRACKING_GROUP_ID;
+  if(AUTO_LINE_TRACKING_GROUP_ID) return AUTO_LINE_TRACKING_GROUP_ID;
+  try{
+    const g = await redis.get('bot:line_tracking_group_id');
+    if(g && typeof g === 'string' && g.trim()){
+      AUTO_LINE_TRACKING_GROUP_ID = g.trim();
+      return AUTO_LINE_TRACKING_GROUP_ID;
+    }
+  } catch(e){}
+  return '';
+}
+async function getTrackingProfile(senderId){
+  try{
+    if(!senderId) return null;
+    const raw = await redis.get('track:' + String(senderId));
+    if(!raw) return null;
+    const parsed = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+    return (parsed && typeof parsed === 'object') ? parsed : null;
+  } catch(e){ return null; }
+}
+async function saveTrackingProfile(senderId, patch){
+  try{
+    if(!senderId || !patch) return;
+    const existing = (await getTrackingProfile(senderId)) || {};
+    const merged = {
+      phone: patch.phone || existing.phone || '',
+      phone2: patch.phone2 || existing.phone2 || '',
+      name: patch.name || existing.name || '',
+      addressSentAt: patch.addressSentAt || existing.addressSentAt || 0,
+      addressDateText: patch.addressDateText || existing.addressDateText || ''
+    };
+    if(!merged.phone && !merged.addressDateText && !merged.name) return;
+    await redis.set('track:' + String(senderId), JSON.stringify(merged), { ex: TRACKING_PROFILE_SECONDS });
+  } catch(e){ console.log('saveTrackingProfile error', e.message); }
 }
 function cacheTempSlipBuffer(buf, mimeType){
   try{
@@ -1326,6 +1565,7 @@ async function checkUpstash(){ try{ const r = await redis.ping(); return (r === 
 loadStats();
 loadLineGroupId();
 loadLineSlipGroupId();
+loadLineTrackingGroupId();
 function escHtml(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 async function sendOrderToLineGroup(summaryText, order, opts){
@@ -1464,6 +1704,69 @@ async function sendSlipToLineGroup(slipInfo, order, senderId, opts){
     LAST_LINE_SLIP = { time: nowStr, status: 'ส่งไม่สำเร็จ (network)', groupId: LINE_SLIP_GROUP_ID || AUTO_LINE_SLIP_GROUP_ID || '-', detail: e.message };
     console.log('[LINE-SLIP] push fail', e.message);
     return { ok: false, error: e.message };
+  }
+}
+async function sendTrackingToLineGroup(senderId, order, opts){
+  const nowStr = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' });
+  try{
+    const targetGroupId = await getEffectiveLineTrackingGroupId();
+    const trackProfile = await getTrackingProfile(senderId);
+    const extraPhone = (opts && opts.phone) ? String(opts.phone).trim() : '';
+    const phone = extraPhone || (order && order.phone) || (trackProfile && trackProfile.phone) || '';
+    const rawDateText = (opts && opts.dateText)
+      || (order && order.addressDateText)
+      || (trackProfile && trackProfile.addressDateText)
+      || (order && order.addressSentAt ? formatThaiShortDate(order.addressSentAt) : '')
+      || (trackProfile && trackProfile.addressSentAt ? formatThaiShortDate(trackProfile.addressSentAt) : '')
+      || (order && order.doneAt ? formatThaiShortDate(order.doneAt) : '');
+    let line1 = phone;
+    if(!line1){
+      const pageIdForName = (opts && opts.pageId) || (order && order.pageId) || LAST_PAGE_ID || '';
+      const fbName = await getFacebookUserName(senderId, order, pageIdForName);
+      line1 = fbName || (order && order.name ? cleanName(order.name) : '') || (trackProfile && trackProfile.name ? cleanName(trackProfile.name) : '') || 'ไม่พบเบอร์';
+    }
+    const line2 = rawDateText ? (rawDateText + ' ' + LINE_TRACKING_PAGE_NAME) : ('ไม่พบวันที่ ' + LINE_TRACKING_PAGE_NAME);
+    const msgText = line1 + '\n' + line2 + '\nขอเลขพัสดุจ้า';
+
+    if(!LINE_TRACKING_CHANNEL_ACCESS_TOKEN){
+      LAST_LINE_TRACKING = { time: nowStr, status: 'ข้าม (ยังไม่ได้ใส่ LINE_TRACKING_CHANNEL_ACCESS_TOKEN)', groupId: targetGroupId || '-', detail: msgText.replace(/\n/g, ' | ') };
+      console.log('[LINE-TRACKING] skipped: missing LINE_TRACKING_CHANNEL_ACCESS_TOKEN');
+      return { ok: false, reason: 'missing_token', hasPhone: !!phone };
+    }
+    if(!targetGroupId){
+      LAST_LINE_TRACKING = { time: nowStr, status: 'ข้าม (ยังไม่มี Group ID — เชิญบอท บี้ ตามของ เข้ากลุ่มแล้วพิมพ์ทัก 1 ครั้ง หรือใส่ LINE_TRACKING_GROUP_ID)', groupId: '-', detail: msgText.replace(/\n/g, ' | ') };
+      console.log('[LINE-TRACKING] skipped: missing LINE_TRACKING_GROUP_ID');
+      return { ok: false, reason: 'missing_group_id', hasPhone: !!phone };
+    }
+    const res = await fetch('https://api.line.me/v2/bot/message/push', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + LINE_TRACKING_CHANNEL_ACCESS_TOKEN
+      },
+      body: JSON.stringify({
+        to: targetGroupId,
+        messages: [{ type: 'text', text: msgText.slice(0, 4900) }]
+      })
+    });
+    const rawBody = await res.text();
+    let parsed = {};
+    try{ parsed = rawBody ? JSON.parse(rawBody) : {}; } catch(e){ parsed = { raw: rawBody }; }
+    if(!res.ok){
+      const errDetail = (parsed && parsed.message) ? parsed.message : ('HTTP ' + res.status + ' ' + rawBody.slice(0, 160));
+      LAST_LINE_TRACKING = { time: nowStr, status: 'ส่งไม่สำเร็จ ❌', groupId: targetGroupId, detail: errDetail };
+      console.log('[LINE-TRACKING] push error', res.status, errDetail);
+      return { ok: false, error: errDetail, hasPhone: !!phone };
+    }
+    STATS.lineTrackingSent = (STATS.lineTrackingSent || 0) + 1;
+    saveStats();
+    LAST_LINE_TRACKING = { time: nowStr, status: 'ส่งแจ้งตามของสำเร็จ ✅', groupId: targetGroupId, detail: msgText.replace(/\n/g, ' | ') };
+    console.log('[LINE-TRACKING] Pushed OK to group=' + targetGroupId + ' -> ' + msgText.replace(/\n/g, ' | '));
+    return { ok: true, hasPhone: !!phone, msgText: msgText };
+  } catch(e){
+    LAST_LINE_TRACKING = { time: nowStr, status: 'ส่งไม่สำเร็จ (network)', groupId: LINE_TRACKING_GROUP_ID || AUTO_LINE_TRACKING_GROUP_ID || '-', detail: e.message };
+    console.log('[LINE-TRACKING] push fail', e.message);
+    return { ok: false, error: e.message, hasPhone: false };
   }
 }
 
@@ -2154,6 +2457,7 @@ app.get('/', function(req,res){
   const upMin = Math.floor((Date.now() - STARTED_MS) / 60000);
   const activeLineGroup = LINE_GROUP_ID || AUTO_LINE_GROUP_ID || '';
   const activeLineSlipGroup = LINE_SLIP_GROUP_ID || AUTO_LINE_SLIP_GROUP_ID || '';
+  const activeLineTrackingGroup = LINE_TRACKING_GROUP_ID || AUTO_LINE_TRACKING_GROUP_ID || '';
   const html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bot Check</title><style>body{font-family:sans-serif;max-width:640px;margin:24px auto;padding:0 16px;line-height:1.7}code{background:#f1f1f1;padding:2px 6px;border-radius:6px;word-break:break-all}.ok{color:#16a34a}.bad{color:#dc2626}.box{border:1px solid #ddd;border-radius:12px;padding:14px;margin:12px 0}h1{font-size:22px}</style></head><body>'
     + '<h1>Bot Check ✅</h1>'
     + '<div class="box"><b>Status:</b> <span class="ok">Bot is running</span><br><b>Started:</b> ' + escHtml(STARTED_AT) + ' (Bangkok)<br><b>Uptime:</b> ' + upMin + ' นาที<br><b>BASE_URL:</b> <code>' + escHtml(BASE_URL) + '</code></div>'
@@ -2161,11 +2465,12 @@ app.get('/', function(req,res){
     + '<div class="box"><b>สถานะการส่งรูป (Images):</b><br><b>รูปต้อนรับทั้งหมด:</b> ' + IMAGE_ORDER.length + ' รูป (ส่งทีละ 1 รูป)<br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_IMAGE.status) + ' (' + escHtml(LAST_IMAGE.time) + ')<br><b>ไฟล์ล่าสุด:</b> <code>' + escHtml(LAST_IMAGE.file) + '</code> &nbsp;|&nbsp; <b>วิธีส่ง:</b> <code>' + escHtml(LAST_IMAGE.method) + '</code><br><b>รายละเอียด:</b> <code>' + escHtml(LAST_IMAGE.detail) + '</code><br><b>ส่งรูปสะสม:</b> ' + (STATS.sentImages || 0) + ' รูป</div>'
     + '<div class="box"><b>สรุปออเดอร์เข้ากลุ่ม LINE:</b><br><b>LINE Webhook URL:</b> <code>' + escHtml(BASE_URL + '/line-webhook') + '</code><br><b>Group ID ที่ใช้งานอยู่:</b> <code>' + escHtml(activeLineGroup || 'ยังไม่มี (เชิญบอทเข้ากลุ่ม LINE แล้วพิมพ์ทัก 1 ครั้ง)') + '</code><br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_LINE.status) + ' (' + escHtml(LAST_LINE.time) + ')<br><b>รายละเอียด:</b> <code>' + escHtml(LAST_LINE.detail) + '</code><br><b>ส่งเข้ากลุ่มสะสม:</b> ' + (STATS.lineSent || 0) + ' ออเดอร์</div>'
     + '<div class="box"><b>ส่งสลิปโอนเงินเข้ากลุ่ม LINE (โทนี่ ส่งสลิป):</b><br><b>LINE Slip Webhook URL:</b> <code>' + escHtml(BASE_URL + '/line-slip-webhook') + '</code><br><b>Slip Group ID ที่ใช้งานอยู่:</b> <code>' + escHtml(activeLineSlipGroup || 'ยังไม่มี (เชิญบอทเข้ากลุ่มสลิปแล้วพิมพ์ทัก 1 ครั้ง หรือใส่ LINE_SLIP_GROUP_ID)') + '</code><br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_LINE_SLIP.status) + ' (' + escHtml(LAST_LINE_SLIP.time) + ')<br><b>รายละเอียด:</b> <code>' + escHtml(LAST_LINE_SLIP.detail) + '</code><br><b>ส่งสลิปสะสม:</b> ' + (STATS.lineSlipSent || 0) + ' สลิป</div>'
+    + '<div class="box"><b>แจ้งตามของเข้ากลุ่ม LINE (บี้ ตามของ):</b><br><b>LINE Tracking Webhook URL:</b> <code>' + escHtml(BASE_URL + '/line-tracking-webhook') + '</code><br><b>Tracking Group ID ที่ใช้งานอยู่:</b> <code>' + escHtml(activeLineTrackingGroup || 'ยังไม่มี (เชิญบอท บี้ ตามของ เข้ากลุ่มแล้วพิมพ์ทัก 1 ครั้ง หรือใส่ LINE_TRACKING_GROUP_ID)') + '</code><br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_LINE_TRACKING.status) + ' (' + escHtml(LAST_LINE_TRACKING.time) + ')<br><b>รายละเอียด:</b> <code>' + escHtml(LAST_LINE_TRACKING.detail) + '</code><br><b>ส่งแจ้งตามของสะสม:</b> ' + (STATS.lineTrackingSent || 0) + ' ครั้ง</div>'
     + '<div class="box"><b>ดึงเม้นใต้โพสต์ (Feed):</b><br><b>ตอบใต้เม้น (4 ก้อน):</b> ' + (COMMENT_AUTO_REPLY ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + ' &nbsp;|&nbsp; <b>ดึงเข้าแชท (Inbox):</b> ' + (COMMENT_PRIVATE_REPLY ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + ' &nbsp;|&nbsp; <b>ซ่อนเม้นทั้งหมด:</b> ' + (COMMENT_AUTO_HIDE ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + '<br><b>ซ่อนเม้นแง่ลบอัตโนมัติ:</b> ' + (COMMENT_HIDE_NEGATIVE ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + ' &nbsp;|&nbsp; <b>ซ่อน+Copy ที่อยู่เข้าแชท:</b> ' + (COMMENT_HIDE_ADDRESS ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + '<br><b>สัญญาณ feed ล่าสุด:</b> <code>' + escHtml(LAST_FEED_RAW.detail) + '</code> (' + escHtml(LAST_FEED_RAW.time) + ')<br><b>เม้นล่าสุด:</b> ' + escHtml(LAST_COMMENT.fromName) + ': ' + escHtml(LAST_COMMENT.text) + ' (' + escHtml(LAST_COMMENT.time) + ')<br><b>ผลดึงเข้าแชท:</b> ' + escHtml(LAST_COMMENT.inboxStatus) + '<br><b>ผลตอบใต้เม้น:</b> ' + escHtml(LAST_COMMENT.replyStatus) + '<br><b>สะสม:</b> ตอบใต้เม้น ' + (STATS.commentReplied || 0) + ' ครั้ง | ดึงเข้าแชท ' + (STATS.commentPrivateSent || 0) + ' ครั้ง | ซ่อนเม้น ' + (STATS.commentHidden || 0) + ' ครั้ง | Copy ที่อยู่ ' + (STATS.commentAddressCopied || 0) + ' ครั้ง</div>'
     + '<div class="box"><b>รอรวมแชทก่อนตอบ (Batching):</b><br><b>ทักแรก/ขอดูรูป:</b> ' + (CHAT_FIRST_DELAY_MS / 1000) + ' วินาที &nbsp;|&nbsp; <b>ระหว่างคุย:</b> ' + (CHAT_BATCH_DELAY_MS / 1000) + ' วินาที &nbsp;|&nbsp; <b>คิวรอตอบตอนนี้:</b> ' + chatBatchTimers.size + ' แชท</div>'
     + '<div class="box"><b>ปิด/เปิดบอท (stop / on) &amp; อ่านไม่ตอบ 10 นาที:</b><br><b>คำสั่งปิด/เปิดล่าสุด:</b> ' + escHtml(LAST_CONTROL.action) + ' (ลูกค้า: <code>' + escHtml(LAST_CONTROL.customerId) + '</code> | ' + escHtml(LAST_CONTROL.time) + ')<br><b>คิวรอนับ 10 นาทีตอนนี้:</b> ' + readFollowupTimers.size + ' แชท<br><b>ส่งรีวิวซ้ำล่าสุด:</b> ' + escHtml(LAST_FOLLOWUP.status) + ' (ลูกค้า: <code>' + escHtml(LAST_FOLLOWUP.customerId) + '</code> | ' + escHtml(LAST_FOLLOWUP.time) + ')<br><b>ส่งรีวิวซ้ำสะสม:</b> ' + (STATS.followupSent || 0) + ' ครั้ง</div>'
     + '<div class="box"><b>Meta CAPI (ส่งยอดซื้อเข้าแอด):</b><br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_CAPI.status) + '<br><b>ยอดล่าสุด:</b> ' + escHtml(LAST_CAPI.value) + ' บาท<br><b>เวลา:</b> ' + escHtml(LAST_CAPI.time) + '<br><b>รายละเอียด:</b> <code>' + escHtml(LAST_CAPI.detail) + '</code><br><b>ส่งยอดซื้อสะสม:</b> ' + (STATS.capiSent || 0) + ' ออเดอร์</div>'
-    + '<div class="box"><b>Env check (โชว์แค่มี/ไม่มี ไม่โชว์ค่า):</b><br>PAGE_ACCESS_TOKEN: ' + (PAGE_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>COMMENT_ACCESS_TOKEN: ' + (process.env.COMMENT_ACCESS_TOKEN ? '<span class="ok">✅ มี (แยกจากแชทแล้ว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (ใช้ตัวเดียวกับ PAGE_ACCESS_TOKEN)</span>') + '<br>VERIFY_TOKEN: ' + (VERIFY_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>UPSTASH_REDIS_REST_URL: ' + (process.env.UPSTASH_REDIS_REST_URL ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>UPSTASH_REDIS_REST_TOKEN: ' + (process.env.UPSTASH_REDIS_REST_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>GEMINI_API_KEY: ' + (GEMINI_API_KEY ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>LINE_CHANNEL_ACCESS_TOKEN: ' + (LINE_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_GROUP_ID: ' + (activeLineGroup ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>') + '<br>LINE_SLIP_CHANNEL_ACCESS_TOKEN: ' + (LINE_SLIP_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_SLIP_GROUP_ID: ' + (activeLineSlipGroup ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>') + '<br>META_DATASET_ID: ' + (META_DATASET_ID ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>META_TEST_EVENT_CODE: ' + (META_TEST_EVENT_CODE ? '<span class="ok">✅ เปิดโหมดเทสต์อยู่</span>' : '<span>ปิด (โหมดใช้งานจริง)</span>') + '</div>'
+    + '<div class="box"><b>Env check (โชว์แค่มี/ไม่มี ไม่โชว์ค่า):</b><br>PAGE_ACCESS_TOKEN: ' + (PAGE_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>COMMENT_ACCESS_TOKEN: ' + (process.env.COMMENT_ACCESS_TOKEN ? '<span class="ok">✅ มี (แยกจากแชทแล้ว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (ใช้ตัวเดียวกับ PAGE_ACCESS_TOKEN)</span>') + '<br>VERIFY_TOKEN: ' + (VERIFY_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>UPSTASH_REDIS_REST_URL: ' + (process.env.UPSTASH_REDIS_REST_URL ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>UPSTASH_REDIS_REST_TOKEN: ' + (process.env.UPSTASH_REDIS_REST_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>GEMINI_API_KEY: ' + (GEMINI_API_KEY ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>LINE_CHANNEL_ACCESS_TOKEN: ' + (LINE_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_GROUP_ID: ' + (activeLineGroup ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>') + '<br>LINE_SLIP_CHANNEL_ACCESS_TOKEN: ' + (LINE_SLIP_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_SLIP_GROUP_ID: ' + (activeLineSlipGroup ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>') + '<br>LINE_TRACKING_CHANNEL_ACCESS_TOKEN: ' + (LINE_TRACKING_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_TRACKING_GROUP_ID: ' + (activeLineTrackingGroup ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>') + '<br>META_DATASET_ID: ' + (META_DATASET_ID ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>META_TEST_EVENT_CODE: ' + (META_TEST_EVENT_CODE ? '<span class="ok">✅ เปิดโหมดเทสต์อยู่</span>' : '<span>ปิด (โหมดใช้งานจริง)</span>') + '</div>'
     + '<div class="box">เช็คแบบ JSON: <a href="/check">/check</a> &nbsp;|&nbsp; <a href="/health">/health</a> &nbsp;|&nbsp; <a href="/status">/status</a><br>ถ้า Page ID / Sender ID ขึ้นตรงนี้ แปลว่า webhook เข้าถึงบอทแล้ว</div>'
     + '<p><button onclick="location.reload()">🔄 รีเฟรช</button></p></body></html>';
   res.send(html);
@@ -2173,7 +2478,8 @@ app.get('/', function(req,res){
 app.get('/check', function(req,res){
   const activeLineGroup = LINE_GROUP_ID || AUTO_LINE_GROUP_ID || null;
   const activeLineSlipGroup = LINE_SLIP_GROUP_ID || AUTO_LINE_SLIP_GROUP_ID || null;
-  res.json({ ok: true, status: 'Bot is running', startedAt: STARTED_AT, uptimeMinutes: Math.floor((Date.now() - STARTED_MS) / 60000), baseUrl: BASE_URL, lastPageId: LAST_EVENT.pageId || null, lastSenderId: LAST_EVENT.senderId || null, lastText: LAST_EVENT.text, lastTime: LAST_EVENT.time, totalMessages: LAST_EVENT.count, lastImage: LAST_IMAGE, capiSentTotal: STATS.capiSent || 0, lastCapi: LAST_CAPI, lineSentTotal: STATS.lineSent || 0, activeLineGroupId: activeLineGroup, lastLine: LAST_LINE, lineSlipSentTotal: STATS.lineSlipSent || 0, activeLineSlipGroupId: activeLineSlipGroup, lastLineSlip: LAST_LINE_SLIP, commentRepliedTotal: STATS.commentReplied || 0, commentPrivateSentTotal: STATS.commentPrivateSent || 0, commentHiddenTotal: STATS.commentHidden || 0, commentAddressCopiedTotal: STATS.commentAddressCopied || 0, lastFeedRaw: LAST_FEED_RAW, lastComment: LAST_COMMENT, followupSentTotal: STATS.followupSent || 0, pendingReadFollowups: readFollowupTimers.size, lastControl: LAST_CONTROL, lastFollowup: LAST_FOLLOWUP, env: { hasPageAccessToken: !!PAGE_ACCESS_TOKEN, hasCommentAccessToken: !!process.env.COMMENT_ACCESS_TOKEN, commentReplyDelayMs: COMMENT_REPLY_DELAY_MS, commentTagMention: COMMENT_TAG_MENTION, chatFirstDelayMs: CHAT_FIRST_DELAY_MS, chatBatchDelayMs: CHAT_BATCH_DELAY_MS, pendingChatBatches: chatBatchTimers.size, imageCacheDays: Math.round(IMAGE_CACHE_SECONDS / 86400), imageOrderCount: IMAGE_ORDER.length, hasVerifyToken: !!VERIFY_TOKEN, hasUpstashUrl: !!process.env.UPSTASH_REDIS_REST_URL, hasUpstashToken: !!process.env.UPSTASH_REDIS_REST_TOKEN, hasGeminiKey: !!GEMINI_API_KEY, hasLineToken: !!LINE_CHANNEL_ACCESS_TOKEN, hasLineGroupId: !!activeLineGroup, hasLineSlipToken: !!LINE_SLIP_CHANNEL_ACCESS_TOKEN, hasLineSlipGroupId: !!activeLineSlipGroup, hasMetaDatasetId: !!META_DATASET_ID, hasMetaCapiToken: !!META_CAPI_TOKEN, hasMetaTestEventCode: !!META_TEST_EVENT_CODE, commentAutoReply: COMMENT_AUTO_REPLY, commentPrivateReply: COMMENT_PRIVATE_REPLY, commentAutoHide: COMMENT_AUTO_HIDE, commentHideNegative: COMMENT_HIDE_NEGATIVE, commentAiModeration: COMMENT_AI_MODERATION, commentHideAddress: COMMENT_HIDE_ADDRESS, commentAddressPublicReply: COMMENT_ADDRESS_PUBLIC_REPLY } });
+  const activeLineTrackingGroup = LINE_TRACKING_GROUP_ID || AUTO_LINE_TRACKING_GROUP_ID || null;
+  res.json({ ok: true, status: 'Bot is running', startedAt: STARTED_AT, uptimeMinutes: Math.floor((Date.now() - STARTED_MS) / 60000), baseUrl: BASE_URL, lastPageId: LAST_EVENT.pageId || null, lastSenderId: LAST_EVENT.senderId || null, lastText: LAST_EVENT.text, lastTime: LAST_EVENT.time, totalMessages: LAST_EVENT.count, lastImage: LAST_IMAGE, capiSentTotal: STATS.capiSent || 0, lastCapi: LAST_CAPI, lineSentTotal: STATS.lineSent || 0, activeLineGroupId: activeLineGroup, lastLine: LAST_LINE, lineSlipSentTotal: STATS.lineSlipSent || 0, activeLineSlipGroupId: activeLineSlipGroup, lastLineSlip: LAST_LINE_SLIP, lineTrackingSentTotal: STATS.lineTrackingSent || 0, activeLineTrackingGroupId: activeLineTrackingGroup, lastLineTracking: LAST_LINE_TRACKING, commentRepliedTotal: STATS.commentReplied || 0, commentPrivateSentTotal: STATS.commentPrivateSent || 0, commentHiddenTotal: STATS.commentHidden || 0, commentAddressCopiedTotal: STATS.commentAddressCopied || 0, lastFeedRaw: LAST_FEED_RAW, lastComment: LAST_COMMENT, followupSentTotal: STATS.followupSent || 0, pendingReadFollowups: readFollowupTimers.size, lastControl: LAST_CONTROL, lastFollowup: LAST_FOLLOWUP, env: { hasPageAccessToken: !!PAGE_ACCESS_TOKEN, hasCommentAccessToken: !!process.env.COMMENT_ACCESS_TOKEN, commentReplyDelayMs: COMMENT_REPLY_DELAY_MS, commentTagMention: COMMENT_TAG_MENTION, chatFirstDelayMs: CHAT_FIRST_DELAY_MS, chatBatchDelayMs: CHAT_BATCH_DELAY_MS, pendingChatBatches: chatBatchTimers.size, imageCacheDays: Math.round(IMAGE_CACHE_SECONDS / 86400), imageOrderCount: IMAGE_ORDER.length, hasVerifyToken: !!VERIFY_TOKEN, hasUpstashUrl: !!process.env.UPSTASH_REDIS_REST_URL, hasUpstashToken: !!process.env.UPSTASH_REDIS_REST_TOKEN, hasGeminiKey: !!GEMINI_API_KEY, hasLineToken: !!LINE_CHANNEL_ACCESS_TOKEN, hasLineGroupId: !!activeLineGroup, hasLineSlipToken: !!LINE_SLIP_CHANNEL_ACCESS_TOKEN, hasLineSlipGroupId: !!activeLineSlipGroup, hasLineTrackingToken: !!LINE_TRACKING_CHANNEL_ACCESS_TOKEN, hasLineTrackingGroupId: !!activeLineTrackingGroup, lineTrackingPageName: LINE_TRACKING_PAGE_NAME, hasMetaDatasetId: !!META_DATASET_ID, hasMetaCapiToken: !!META_CAPI_TOKEN, hasMetaTestEventCode: !!META_TEST_EVENT_CODE, commentAutoReply: COMMENT_AUTO_REPLY, commentPrivateReply: COMMENT_PRIVATE_REPLY, commentAutoHide: COMMENT_AUTO_HIDE, commentHideNegative: COMMENT_HIDE_NEGATIVE, commentAiModeration: COMMENT_AI_MODERATION, commentHideAddress: COMMENT_HIDE_ADDRESS, commentAddressPublicReply: COMMENT_ADDRESS_PUBLIC_REPLY } });
 });
 app.get('/health', function(req,res){ res.json({ ok: true, uptimeMinutes: Math.floor((Date.now() - STARTED_MS) / 60000) }); });
 app.get('/status', function(req,res){
@@ -2227,6 +2533,27 @@ app.post('/line-slip-webhook', async function(req,res){
       }
     }
   } catch(e){ console.log('line-slip-webhook error', e.message); }
+});
+app.get('/line-tracking-webhook', function(req,res){ res.status(200).send('LINE_TRACKING_WEBHOOK_OK'); });
+app.post('/line-tracking-webhook', async function(req,res){
+  res.status(200).send('OK');
+  try{
+    const events = (req.body && req.body.events) || [];
+    for(const ev of events){
+      const src = (ev && ev.source) || {};
+      const gid = src.groupId || src.roomId || '';
+      if(gid){
+        await saveLineTrackingGroupId(gid);
+        const nowStr = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' });
+        LAST_LINE_TRACKING = {
+          time: nowStr,
+          status: 'ตรวจพบกลุ่ม LINE ตามของแล้ว ✅ (พร้อมส่งแจ้งตามของ)',
+          groupId: LINE_TRACKING_GROUP_ID || gid,
+          detail: 'event=' + (ev.type || 'unknown')
+        };
+      }
+    }
+  } catch(e){ console.log('line-tracking-webhook error', e.message); }
 });
 app.head('/slip-img/:id', function(req,res){
   const item = TEMP_SLIP_CACHE.get(String(req.params.id || ''));
@@ -2342,6 +2669,11 @@ async function finalizeCompletedOrder(senderId, state, userText, pageId, lineOpt
   await sendText(senderId, summary); await sleep(600);
   order.stage = 'done';
   order.doneAt = Date.now();
+  if(!order.addressSentAt){
+    order.addressSentAt = order.doneAt;
+    order.addressDateText = formatThaiShortDate(order.addressSentAt);
+  }
+  await saveTrackingProfile(senderId, { phone: order.phone, phone2: order.phone2, name: order.name, addressSentAt: order.addressSentAt, addressDateText: order.addressDateText });
   clearReadFollowup(senderId);
   history.push({ role: 'user', text: userText }, { role: 'model', text: summary });
   await sendClosing(senderId);
@@ -2372,6 +2704,7 @@ async function handleOneMessaging(messaging){
     if(!messaging) return;
     if(messaging.message && messaging.message.is_echo){
       const customerId = (messaging.recipient && messaging.recipient.id) ? messaging.recipient.id : '';
+      const echoPageId = (messaging.sender && messaging.sender.id) ? messaging.sender.id : '';
       const echoText = (messaging.message.text || '').trim();
       const echoLower = echoText.toLowerCase();
       if(customerId){
@@ -2386,6 +2719,16 @@ async function handleOneMessaging(messaging){
         }
         if(!messaging.message.app_id){
           clearReadFollowup(customerId);
+        }
+        // ระหว่างพักบอท (stop) หรือตอนแอดมินพิมพ์เอง -> แอบจำข้อความที่แอดมินคุยลงความจำด้วยเพื่อความต่อเนื่องตอนกด on
+        const pausedNow = await isBotPaused(customerId);
+        if(pausedNow || !messaging.message.app_id){
+          const echoAtts = (messaging.message.attachments) || [];
+          const hasNonStickerAtt = echoAtts.some(function(a){ return a && a.payload && !a.payload.sticker_id; });
+          const adminRecordText = echoText || (hasNonStickerAtt ? '[แอดมินส่งรูป/ไฟล์]' : '');
+          if(adminRecordText && !isStickerOrEmojiOnly(adminRecordText)){
+            await recordPausedTurn(customerId, 'model', adminRecordText, echoPageId);
+          }
         }
       }
       return;
@@ -2426,6 +2769,7 @@ async function handleOneMessaging(messaging){
 
     if(await isBotPaused(senderId)){
       console.log('[INCOMING-PAUSED] Page ID=' + (pageId || '-') + ' Sender ID=' + senderId + ' text=' + _inText.slice(0,120).replace(/\n/g,' '));
+      await recordPausedTurn(senderId, 'user', _inText, pageId);
       return;
     }
     console.log('[INCOMING] Page ID=' + (pageId || '-') + ' Sender ID=' + senderId + ' text=' + _inText.slice(0,120).replace(/\n/g,' '));
@@ -2442,6 +2786,7 @@ async function handleOneMessaging(messaging){
       clearChatBatch(senderId);
       try{ await redis.del('chat:' + senderId); } catch(e){ console.log('del error', e.message); }
       try{ await redis.del('imgbatch:' + senderId); } catch(e){}
+      try{ await redis.del('track:' + senderId); } catch(e){}
       clearReadFollowup(senderId);
       state.history = [];
       state.order = { qty: 0, codes: [], stage: 'idle', pageId: pageId || LAST_PAGE_ID, capiSent: false, lineSent: false, reviewFollowupSent: false, declined: false, paidAmount: 0, slipVerified: false, lastUserMsgAt: _nowUserMs };
@@ -2883,6 +3228,8 @@ async function processChatBatch(senderId, items){
   // =========================================================================
   const unhandledTexts = [];
   let hasActionableOrderOrFlow = false;
+  let sentTrackingInBatch = false;
+  const phonesInBatch = extractPhones(combinedText);
 
   for(const msg of textItems){
     const low = msg.toLowerCase();
@@ -2890,8 +3237,41 @@ async function processChatBatch(senderId, items){
     const hasCodesHere = extractCodes(msg).length > 0;
     const hasColorsHere = extractColors(msg).length > 0;
     const hasQtyHere = !!extractQty(msg);
-    const hasPhoneOrAddrHere = extractPhones(msg).length > 0 || hasAddressMarker(msg) || !!getPhoneLengthIssue(msg);
+    const phonesHere = extractPhones(msg);
+    const hasPhoneOrAddrHere = phonesHere.length > 0 || hasAddressMarker(msg) || !!getPhoneLengthIssue(msg);
     let matchedFaqInMsg = false;
+
+    // หากเพิ่งส่งตามของในแบตช์นี้แล้ว และข้อความถัดมาเป็นแค่เบอร์โทรที่ส่งตามมาในรอบเดียวกัน -> ข้ามไม่ส่งซ้ำ
+    if(sentTrackingInBatch && phonesHere.length > 0 && !hasAddressMarker(msg) && !hasCodesHere && !hasColorsHere && !hasQtyHere){
+      matchedFaqInMsg = true;
+      continue;
+    }
+
+    // 7.0 เช็คการตามของ / ขอเลขพัสดุ (ทั้งคีย์เวิร์ดและ AI) ก่อนเช็คทักแรก เพื่อไม่ให้ลูกค้าเก่าที่กลับมาตามของโดนส่งรูปแคตตาล็อก
+    let isTrackingMsg = isTrackingQuestion(msg);
+    if(!isTrackingMsg && hasTrackingHint(msg) && !hasCodesHere && !hasAddressMarker(msg)
+      && !isDeliveryDaysQuestion(msg) && !isShipDateQuestion(msg) && !isCodFeeQuestion(msg) && !isCodAvailabilityQuestion(msg)
+      && !isPriceOrDetailQuestion(msg) && !isFabricQuestion(msg) && !isSizeQuestion(msg) && !isShopLocationQuestion(msg)
+      && !isWantImagesRepeat(msg) && !isReviewOrTruePicQuestion(msg) && !isCanOpenParcelQuestion(msg) && !isNotFitReturnQuestion(msg) && !isNotHomeQuestion(msg)
+      && !isTransfer(msg) && !isCOD(msg)){
+      isTrackingMsg = await isTrackingInquiryWithGemini(msg);
+    }
+    if(isTrackingMsg){
+      if(!sentTrackingInBatch){
+        sentTrackingInBatch = true;
+        const phoneFromMsg = phonesHere.length ? phonesHere[0] : (phonesInBatch.length ? phonesInBatch[0] : '');
+        if(phoneFromMsg && !order.phone) order.phone = phoneFromMsg;
+        const rTrack = await sendTrackingToLineGroup(senderId, order, { phone: phoneFromMsg, pageId: pageId });
+        if(rTrack && rTrack.hasPhone){
+          addTextBubble('tracking', 'สักครู่นะจ้ะคุณพี่ เดี๋ยวทางร้านรีบเช็คพัสดุให้เลยค่า😘');
+        } else {
+          order.stage = 'await_tracking_phone';
+          addTextBubble('tracking_ask_phone', 'สักครู่นะจ้ะคุณพี่ รบกวนขอเบอร์โทรที่ใช้สั่งซื้อหน่อยจ้า เดี๋ยวทางร้านรีบเช็คพัสดุให้เลยค่า😘');
+        }
+      }
+      matchedFaqInMsg = true;
+      continue;
+    }
 
     // 7.1 ทักแรก / ขอดูรูปซ้ำ (ข้อ 22, 51, 63, 89)
     const isSingleLetterFirst = ['A','B','D','ด'].includes(tr.toUpperCase());
@@ -3059,10 +3439,6 @@ async function processChatBatch(senderId, items){
     }
     if(isShipDateQuestion(msg)){
       addTextBubble('ship_date', 'สั่งวันนี้ส่งพรุ่งนี้ค่า😘');
-      matchedFaqInMsg = true;
-    }
-    if(isTrackingQuestion(msg)){
-      addTextBubble('tracking', 'ถ้าขนส่งแจ้งเลขพัสดุมา ทางร้านจะรีบแจ้งคุณพี่ทันทีเลยค่า😘');
       matchedFaqInMsg = true;
     }
     if(isNotHomeQuestion(msg)){
@@ -3458,6 +3834,25 @@ async function processChatBatch(senderId, items){
   // จัดการเบอร์โทรและที่อยู่ (รวมกรณีโอนแล้วรอส่งที่อยู่ ข้อ 98 ด้วย)
   const phonesInMsg = extractPhones(userText);
   const _phoneIssue = phonesInMsg.length === 0 ? getPhoneLengthIssue(userText) : null;
+
+  // กรณีลูกค้าเก่ามาตามของแล้วบอทขอเบอร์โทร -> รับเบอร์แล้วส่งเข้ากลุ่ม บี้ ตามของ ทันที
+  if(order.stage === 'await_tracking_phone'){
+    if(_phoneIssue){
+      const _replyIncTr = phoneErrorReply(_phoneIssue);
+      history.push({ role: 'user', text: userText }, { role: 'model', text: _replyIncTr }); await saveState(senderId, state);
+      return await sendText(senderId, _replyIncTr);
+    }
+    if(phonesInMsg.length > 0){
+      const trPhone = phonesInMsg[0];
+      order.phone = trPhone;
+      await sendTrackingToLineGroup(senderId, order, { phone: trPhone, pageId: pageId });
+      order.stage = order.doneAt ? 'done' : 'idle';
+      const replyTrDone = 'รับทราบจ้า เดี๋ยวทางร้านรีบเช็คพัสดุให้เลยค่า😘';
+      history.push({ role: 'user', text: userText }, { role: 'model', text: '[ลูกค้าแจ้งเบอร์ตามของ ' + trPhone + '] ' + replyTrDone });
+      await saveState(senderId, state);
+      return await sendText(senderId, replyTrDone);
+    }
+  }
   if(order.stage === 'await_address_detail' && !(isAddMore(userText) && (extractCodes(userText).length > 0 || extractQty(userText))) && !isTransfer(userText)){
     if(_phoneIssue){
       const _replyIncD = phoneErrorReply(_phoneIssue);
@@ -3490,6 +3885,9 @@ async function processChatBatch(senderId, items){
     const _parsedNoP = extractNameAndAddress(_addrTextRaw, order.name);
     order.name = _parsedNoP.name;
     order.address = _parsedNoP.address;
+    order.addressSentAt = Date.now();
+    order.addressDateText = formatThaiShortDate(order.addressSentAt);
+    await saveTrackingProfile(senderId, { phone: order.phone, phone2: order.phone2, name: order.name, addressSentAt: order.addressSentAt, addressDateText: order.addressDateText });
     order.noMoo = false;
     order.addrAskCount = 0;
     order.stage = 'await_phone';
@@ -3510,6 +3908,7 @@ async function processChatBatch(senderId, items){
   }
   if(order.stage === 'await_phone' && phonesInMsg.length > 0){
     order.phone = phonesInMsg[0]; if(phonesInMsg[1]) order.phone2 = phonesInMsg[1];
+    await saveTrackingProfile(senderId, { phone: order.phone, phone2: order.phone2, name: order.name, addressSentAt: order.addressSentAt, addressDateText: order.addressDateText });
     if(!order.name){
       order.stage = 'await_address';
       history.push({ role: 'user', text: userText }, { role: 'model', text: '[ได้เบอร์แล้ว ขาดชื่อ - ถามชื่อ]' }); await saveState(senderId, state);
@@ -3535,6 +3934,9 @@ async function processChatBatch(senderId, items){
     order.phone = phonesInMsg[0];
     if(phonesInMsg[1]) order.phone2 = phonesInMsg[1];
     order.address = _parsedAddr.address;
+    order.addressSentAt = Date.now();
+    order.addressDateText = formatThaiShortDate(order.addressSentAt);
+    await saveTrackingProfile(senderId, { phone: order.phone, phone2: order.phone2, name: order.name, addressSentAt: order.addressSentAt, addressDateText: order.addressDateText });
     order.noMoo = false;
     order.addrAskCount = 0;
     return await proceedAfterAddress(senderId, state, userText);
@@ -3743,7 +4145,7 @@ async function processChatBatch(senderId, items){
 }
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, '0.0.0.0', function(){ console.log('Running on ' + PORT + ' BASE_URL=' + BASE_URL + ' hasToken=' + (!!PAGE_ACCESS_TOKEN) + ' hasCommentToken=' + (!!process.env.COMMENT_ACCESS_TOKEN) + ' hasGemini=' + (!!GEMINI_API_KEY) + ' hasDataset=' + (!!META_DATASET_ID) + ' hasLine=' + (!!LINE_CHANNEL_ACCESS_TOKEN) + ' hasLineSlip=' + (!!LINE_SLIP_CHANNEL_ACCESS_TOKEN)); console.log('Web check: ' + BASE_URL + '/  | JSON: ' + BASE_URL + '/check  | Status: ' + BASE_URL + '/status'); });
+app.listen(PORT, '0.0.0.0', function(){ console.log('Running on ' + PORT + ' BASE_URL=' + BASE_URL + ' hasToken=' + (!!PAGE_ACCESS_TOKEN) + ' hasCommentToken=' + (!!process.env.COMMENT_ACCESS_TOKEN) + ' hasGemini=' + (!!GEMINI_API_KEY) + ' hasDataset=' + (!!META_DATASET_ID) + ' hasLine=' + (!!LINE_CHANNEL_ACCESS_TOKEN) + ' hasLineSlip=' + (!!LINE_SLIP_CHANNEL_ACCESS_TOKEN) + ' hasLineTracking=' + (!!LINE_TRACKING_CHANNEL_ACCESS_TOKEN)); console.log('Web check: ' + BASE_URL + '/  | JSON: ' + BASE_URL + '/check  | Status: ' + BASE_URL + '/status'); });
 
 // ===== เพิ่มจากตัว 494 (ไม่ลบของเก่าใน 690) =====
 function displayCode(code){
