@@ -46,7 +46,7 @@ const MEMORY_SECONDS = 72 * 60 * 60;
 const TRACKING_PROFILE_SECONDS = 30 * 24 * 60 * 60;
 const COURIER_APOLOGY_REPLY = 'กราบขออภัยแทนขนส่งด้วยค่า ทางร้านรีบตามให้ค่า🙏🙏🙏';
 const TRACKING_PHONE_FIXED_REPLY = 'ทางร้านแก้เบอร์โทรในระบบให้ค่า🙏🙏🙏';
-const TRACKING_STAGES = ['await_tracking_phone','await_courier_call_reply','await_tracking_phone_confirm','await_tracking_new_phone','await_tracking_new_phone_confirm','tracking_done'];
+const TRACKING_STAGES = ['await_tracking_phone','await_tracking_followup','await_courier_call_reply','await_tracking_phone_confirm','await_tracking_new_phone','await_tracking_new_phone_confirm','tracking_done'];
 const READ_FOLLOWUP_MS = 10 * 60 * 1000;
 const IMAGE_CACHE_SECONDS = 180 * 24 * 60 * 60;
 const CHAT_FIRST_DELAY_MS = Math.max(0, Number(process.env.CHAT_FIRST_DELAY_MS) || 5000);
@@ -1036,7 +1036,7 @@ function classifyCourierCallReply(text){
   const noCallWords = [
     'ไม่โทร','ไม่ได้โทร','ไม่เห็นโทร','ไม่เหนโทร','ไม่เห็นมีใครโทร','ไม่เห็นมีคนโทร','ไม่เหนมีใครโทร','ไม่เหนมีคนโทร','ไม่เห็นเขาโทร','ไม่เห็นเค้าโทร',
     'ไม่มีใครโทร','ไม่มีคนโทร','ไม่มีโทร','ไม่มีสาย','ยังไม่มีสาย','ไม่มีสายเข้า','ไม่เคยโทร','ไม่เคยติดต่อ',
-    'บ่โทร','บ่ได้โทร','ยังไม่ได้โทร','ยังไม่โทร','ยังไม่เคยโทร','ไม่ติดต่อ','ไม่ได้ติดต่อ','เงียบเลย','เงียบกริบ','หายเงียบ','ไม่ทักไม่โทร','ไม่ได้รับสายจากขนส่งเลย','ไม่เห็นมีสาย'
+    'บ่โทร','บ่ได้โทร','ยังไม่ได้โทร','ยังไม่โทร','ยังไม่เคยโทร','ไม่ติดต่อ','ไม่ได้ติดต่อ','เงียบเลย','เงียบกริบ','หายเงียบ','เงียบหาย','ไม่ทักไม่โทร','ไม่ได้รับสายจากขนส่งเลย','ไม่เห็นมีสาย'
   ];
   if(noCallWords.some(function(w){ return s.includes(w); })) return 'NOT_CALLED';
   const calledWords = [
@@ -1494,6 +1494,40 @@ const LAST_USER_MSG_AT = new Map();
 const readFollowupTimers = new Map();
 const handledCommentIds = new Set();
 const IMAGE_ATT_MEM_CACHE = new Map();
+const BOT_SENT_MIDS = new Set();
+const BOT_SENT_RECENT = [];
+function rememberBotSent(senderId, text, mid){
+  const sid = String(senderId || '');
+  const now = Date.now();
+  if(mid){
+    const m = String(mid);
+    BOT_SENT_MIDS.add(m);
+    if(BOT_SENT_MIDS.size > 400){
+      const first = BOT_SENT_MIDS.values().next().value;
+      if(first) BOT_SENT_MIDS.delete(first);
+    }
+  }
+  if(sid){
+    BOT_SENT_RECENT.push({ sid: sid, text: String(text || '').trim().slice(0, 120), at: now });
+    while(BOT_SENT_RECENT.length > 200 || (BOT_SENT_RECENT.length && now - BOT_SENT_RECENT[0].at > 60000)){
+      BOT_SENT_RECENT.shift();
+    }
+  }
+}
+function isLikelyBotEcho(customerId, echoMid, echoText, hasAtt){
+  const sid = String(customerId || '');
+  const now = Date.now();
+  if(echoMid && BOT_SENT_MIDS.has(String(echoMid))) return true;
+  const normTxt = String(echoText || '').trim().slice(0, 120);
+  for(let i = BOT_SENT_RECENT.length - 1; i >= 0; i--){
+    const item = BOT_SENT_RECENT[i];
+    if(now - item.at > 25000) break;
+    if(item.sid !== sid) continue;
+    if(normTxt && item.text && item.text === normTxt) return true;
+    if(!normTxt && hasAtt && item.text === '__IMAGE__') return true;
+  }
+  return false;
+}
 
 async function isBotPaused(senderId){
   try{
@@ -2551,12 +2585,15 @@ async function sendMetaPurchaseCAPI(senderId, pageId, order){
 }
 
 async function sendText(senderId, text){
-  console.log('[SEND] Page ID=' + (LAST_PAGE_ID || '-') + ' Sender ID=' + senderId + ' -> ' + String(text||'').slice(0,120).replace(/\n/g,' '));
+  const cleanOut = String(text || '').slice(0, 1900);
+  console.log('[SEND] Page ID=' + (LAST_PAGE_ID || '-') + ' Sender ID=' + senderId + ' -> ' + cleanOut.slice(0,120).replace(/\n/g,' '));
+  rememberBotSent(senderId, cleanOut, '');
   const botTime = Math.max(Date.now(), (LAST_USER_MSG_AT.get(senderId) || 0) + 1);
   LAST_BOT_REPLY_AT.set(senderId, botTime);
-  const res = await fetch('https://graph.facebook.com/v19.0/me/messages?access_token=' + PAGE_ACCESS_TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipient: { id: senderId }, message: { text: text.slice(0,1900) } }) });
+  const res = await fetch('https://graph.facebook.com/v19.0/me/messages?access_token=' + PAGE_ACCESS_TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipient: { id: senderId }, message: { text: cleanOut } }) });
   try{
     const data = await res.json();
+    if(data && data.message_id) rememberBotSent(senderId, cleanOut, data.message_id);
     if(data && data.error) console.log('[SEND-ERR]', JSON.stringify(data.error));
   } catch(e){}
 }
@@ -2601,6 +2638,7 @@ async function sendImage(senderId, imageUrl){
   const filename = getLocalImageFilename(imageUrl);
   const labelFile = filename || imageUrl;
   console.log('[SEND-IMAGE] Page ID=' + (LAST_PAGE_ID || '-') + ' Sender ID=' + senderId + ' -> ' + imageUrl);
+  rememberBotSent(senderId, '__IMAGE__', '');
   const botTime = Math.max(Date.now(), (LAST_USER_MSG_AT.get(senderId) || 0) + 1);
   LAST_BOT_REPLY_AT.set(senderId, botTime);
   const apiUrl = 'https://graph.facebook.com/v19.0/me/messages?access_token=' + PAGE_ACCESS_TOKEN;
@@ -3024,6 +3062,10 @@ async function handleOneMessaging(messaging){
       const echoPageId = (messaging.sender && messaging.sender.id) ? messaging.sender.id : '';
       const echoText = (messaging.message.text || '').trim();
       const echoLower = echoText.toLowerCase();
+      const echoMid = messaging.message.mid || '';
+      const echoAppId = messaging.message.app_id || '';
+      const echoAtts = (messaging.message.attachments) || [];
+      const hasNonStickerAtt = echoAtts.some(function(a){ return a && a.payload && !a.payload.sticker_id; });
       if(customerId){
         if(echoLower === 'stop' || echoLower === '/stop' || echoLower === 'ปิดบอท'){
           clearChatBatch(customerId);
@@ -3034,18 +3076,15 @@ async function handleOneMessaging(messaging){
           await resumeBotForUser(customerId);
           return;
         }
-        if(!messaging.message.app_id){
-          clearReadFollowup(customerId);
+        if(isLikelyBotEcho(customerId, echoMid, echoText, hasNonStickerAtt)){
+          return;
         }
-        // ระหว่างพักบอท (stop) หรือตอนแอดมินพิมพ์เอง -> แอบจำข้อความที่แอดมินคุยลงความจำด้วยเพื่อความต่อเนื่องตอนกด on
-        const pausedNow = await isBotPaused(customerId);
-        if(pausedNow || !messaging.message.app_id){
-          const echoAtts = (messaging.message.attachments) || [];
-          const hasNonStickerAtt = echoAtts.some(function(a){ return a && a.payload && !a.payload.sticker_id; });
-          const adminRecordText = echoText || (hasNonStickerAtt ? '[แอดมินส่งรูป/ไฟล์]' : '');
-          if(adminRecordText && !isStickerOrEmojiOnly(adminRecordText)){
-            await recordPausedTurn(customerId, 'model', adminRecordText, echoPageId);
-          }
+        // ข้อความที่แอดมินพิมพ์เอง (รวมถึงจาก Meta Business Suite / Facebook Web ที่มี app_id ติดมาด้วย)
+        clearReadFollowup(customerId);
+        console.log('[ECHO-ADMIN] customer=' + customerId + ' app_id=' + (echoAppId || '-') + ' text=' + (echoText || '[ไฟล์/รูป]').slice(0, 100).replace(/\n/g, ' '));
+        const adminRecordText = echoText || (hasNonStickerAtt ? '[แอดมินส่งรูป/ไฟล์]' : '');
+        if(adminRecordText && !isStickerOrEmojiOnly(adminRecordText)){
+          await recordPausedTurn(customerId, 'model', adminRecordText, echoPageId);
         }
       }
       return;
@@ -3317,7 +3356,7 @@ async function processChatBatch(senderId, items){
       const n = normalizeCode(String(img.code).trim());
       if(n && !readCodes.includes(n)) readCodes.push(n);
     }
-    if(order.stage === 'done' || order.stage === 'tracking_done'){
+    if(order.stage === 'done' || order.stage === 'tracking_done' || order.stage === 'await_tracking_followup'){
       order.skipReviewFollowup = false;
       order.trackingOldPhone = '';
       order.pendingNewTrackingPhone = '';
@@ -3548,6 +3587,19 @@ async function processChatBatch(senderId, items){
   //      2.1 โทรหาแต่... -> ขออภัยแทนขนส่ง รีบตามให้
   //      2.2 ไม่โทรหาเลย -> ทวนเบอร์ลูกค้า ถ้าถูกขออภัย ถ้าเบอร์ผิดรับเบอร์ใหม่ ทวนอีกครั้ง แก้ให้ + แจ้งกลุ่ม บี้ ตามของ
   // =========================================================================
+  // ตัวช่วยสำรองกรณี Facebook ยังไม่ส่ง message_echoes ของข้อความแอดมิน:
+  // ถ้าเพิ่งมีการแจ้งตามของไปแล้ว (await_tracking_followup) แล้วลูกค้าตอบกลับมาเรื่องขนส่งโทรหา/ไม่โทรหา/เบอร์ผิด -> เข้าโหมดเช็คขนส่งอัตโนมัติ ไม่ส่งตามของซ้ำ!
+  const isTrackingFollowupWindow = (order.stage === 'await_tracking_followup')
+    || (order.lastTrackingSentAt && (Date.now() - order.lastTrackingSentAt < 72 * 60 * 60 * 1000) && (order.stage === 'idle' || order.stage === 'tracking_done' || order.stage === 'done'));
+  if(isTrackingFollowupWindow && !['await_courier_call_reply','await_tracking_phone_confirm','await_tracking_new_phone','await_tracking_new_phone_confirm'].includes(order.stage)){
+    const quickCallVerdict = classifyCourierCallReply(combinedText);
+    const asksExplicitTrackNum = combinedLower.includes('เลขพัสดุ') || combinedLower.includes('ขอเลข') || combinedLower.includes('ของถึงไหน') || combinedLower.includes('ของอยู่ไหน') || combinedLower.includes('ของยุไหน');
+    if(!asksExplicitTrackNum && (quickCallVerdict === 'NOT_CALLED' || quickCallVerdict === 'CALLED' || quickCallVerdict === 'WRONG_PHONE')){
+      console.log('[COURIER-FALLBACK] Detected courier reply without echo -> verdict=' + quickCallVerdict + ' sender=' + senderId);
+      order.stage = 'await_courier_call_reply';
+    }
+  }
+
   if(['await_courier_call_reply','await_tracking_phone_confirm','await_tracking_new_phone','await_tracking_new_phone_confirm'].includes(order.stage)){
     order.skipReviewFollowup = true;
     clearReadFollowup(senderId);
@@ -3756,6 +3808,8 @@ async function processChatBatch(senderId, items){
         if(phoneFromMsg && !order.phone) order.phone = phoneFromMsg;
         const rTrack = await sendTrackingToLineGroup(senderId, order, { phone: phoneFromMsg, pageId: pageId });
         if(rTrack && rTrack.hasPhone){
+          order.stage = 'await_tracking_followup';
+          order.lastTrackingSentAt = Date.now();
           addTextBubble('tracking', 'สักครู่นะจ้ะคุณพี่ เดี๋ยวทางร้านรีบเช็คพัสดุให้เลยค่า😘');
         } else {
           order.stage = 'await_tracking_phone';
@@ -3783,6 +3837,8 @@ async function processChatBatch(senderId, items){
           if(phoneFromMsgW && !order.phone) order.phone = phoneFromMsgW;
           const rTrackW = await sendTrackingToLineGroup(senderId, order, { phone: phoneFromMsgW, pageId: pageId });
           if(rTrackW && rTrackW.hasPhone){
+            order.stage = 'await_tracking_followup';
+            order.lastTrackingSentAt = Date.now();
             addTextBubble('tracking', 'สักครู่นะจ้ะคุณพี่ เดี๋ยวทางร้านรีบเช็คพัสดุให้เลยค่า😘');
           } else {
             order.stage = 'await_tracking_phone';
@@ -4375,7 +4431,8 @@ async function processChatBatch(senderId, items){
       order.skipReviewFollowup = true;
       clearReadFollowup(senderId);
       await sendTrackingToLineGroup(senderId, order, { phone: trPhone, pageId: pageId });
-      order.stage = order.doneAt ? 'done' : 'tracking_done';
+      order.stage = 'await_tracking_followup';
+      order.lastTrackingSentAt = Date.now();
       const replyTrDone = 'รับทราบจ้า เดี๋ยวทางร้านรีบเช็คพัสดุให้เลยค่า😘';
       history.push({ role: 'user', text: userText }, { role: 'model', text: '[ลูกค้าแจ้งเบอร์ตามของ ' + trPhone + '] ' + replyTrDone });
       await saveState(senderId, state);
@@ -4494,7 +4551,7 @@ async function processChatBatch(senderId, items){
   const codes = extractCodes(userText, { keepDuplicates: true });
   const kOrderMain = extractKrajomOrder(userText);
   if(codes.length){
-    const _wasDone = (order.stage === 'done' || order.stage === 'tracking_done');
+    const _wasDone = (order.stage === 'done' || order.stage === 'tracking_done' || order.stage === 'await_tracking_followup');
     if(_wasDone){
       order.skipReviewFollowup = false;
       order.trackingOldPhone = '';
@@ -4555,7 +4612,7 @@ async function processChatBatch(senderId, items){
   // =========================================================================
   const _colors = extractColors(userText);
   if(_colors.length && !isCOD(userText) && !isTransfer(userText)){
-    const _wasDoneC = (order.stage === 'done' || order.stage === 'tracking_done');
+    const _wasDoneC = (order.stage === 'done' || order.stage === 'tracking_done' || order.stage === 'await_tracking_followup');
     if(_wasDoneC){
       order.skipReviewFollowup = false;
       order.trackingOldPhone = '';
@@ -4612,7 +4669,7 @@ async function processChatBatch(senderId, items){
   // =========================================================================
   const qty = extractQty(userText);
   if(qty){
-    const _wasDoneQ = (order.stage === 'done' || order.stage === 'tracking_done');
+    const _wasDoneQ = (order.stage === 'done' || order.stage === 'tracking_done' || order.stage === 'await_tracking_followup');
     if(_wasDoneQ){
       order.skipReviewFollowup = false;
       order.trackingOldPhone = '';
