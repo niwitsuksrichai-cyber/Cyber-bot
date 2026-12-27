@@ -44,6 +44,9 @@ const BASE_URL = (process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || 'ht
 const redis = Redis.fromEnv();
 const MEMORY_SECONDS = 72 * 60 * 60;
 const TRACKING_PROFILE_SECONDS = 30 * 24 * 60 * 60;
+const COURIER_APOLOGY_REPLY = 'กราบขออภัยแทนขนส่งด้วยค่า ทางร้านรีบตามให้ค่า🙏🙏🙏';
+const TRACKING_PHONE_FIXED_REPLY = 'ทางร้านแก้เบอร์โทรในระบบให้ค่า🙏🙏🙏';
+const TRACKING_STAGES = ['await_tracking_phone','await_courier_call_reply','await_tracking_phone_confirm','await_tracking_new_phone','await_tracking_new_phone_confirm','tracking_done'];
 const READ_FOLLOWUP_MS = 10 * 60 * 1000;
 const IMAGE_CACHE_SECONDS = 180 * 24 * 60 * 60;
 const CHAT_FIRST_DELAY_MS = Math.max(0, Number(process.env.CHAT_FIRST_DELAY_MS) || 5000);
@@ -858,6 +861,122 @@ async function isTrackingInquiryWithGemini(text){
     return false;
   }
 }
+function extractTrackingNumber(text){
+  if(!text) return '';
+  let s = normalizeText(text);
+  // ตัดเลขบัญชีธนาคารของร้านและเบอร์โทร 10 หลักออกก่อนเพื่อไม่ให้จับผิดเป็นเลขพัสดุ
+  s = s.replace(/020475444160/g, ' ');
+  s = s.replace(/(?:^|[^0-9])0\d{2}[-\s]?\d{3}[-\s]?\d{4}(?=$|[^0-9])/g, ' ');
+  // เลขพัสดุไปรษณีย์ไทย (เช่น EF123456789TH) หรือ Flash/KEX/SHP/JT/SPX
+  const mAlpha = s.match(/(?:^|[^A-Za-z0-9])([A-Z]{2}\d{9}TH|(?:TH|KEX|SHP|JT|SPX)[A-Z0-9]{8,16})(?=$|[^A-Za-z0-9])/i);
+  if(mAlpha) return mAlpha[1].toUpperCase();
+  // เลขพัสดุตัวเลขล้วน 11-15 หลักที่ไม่ขึ้นต้นด้วย 0 (เช่น J&T 829511086412)
+  const mNum = s.match(/(?:^|[^0-9])([1-9]\d{10,14})(?=$|[^0-9])/);
+  if(mNum) return mNum[1];
+  return '';
+}
+function detectCourierName(text){
+  const l = normalizeText(text || '').toLowerCase();
+  if(l.includes('j&t') || l.includes('j & t') || l.includes('เจแอนด์ที') || l.includes('เจแอนที')) return 'J&T';
+  if(l.includes('flash') || l.includes('แฟลช')) return 'Flash';
+  if(l.includes('kerry') || l.includes('kex') || l.includes('เคอรี่')) return 'Kerry/KEX';
+  if(l.includes('spx') || l.includes('shopee')) return 'SPX';
+  if(l.includes('ไปรษณีย์') || l.includes('ems')) return 'ไปรษณีย์ไทย';
+  return '';
+}
+function isAdminCourierCallCheck(text){
+  if(!text) return false;
+  const l = normalizeText(text).toLowerCase();
+  if(l.includes('โทรหาไหม') || l.includes('โทรหามั้ย') || l.includes('โทรหามัย') || l.includes('โทรมาไหม') || l.includes('โทรมาหาไหม') || l.includes('ติดต่อมาไหม') || l.includes('ติดต่อหาไหม')) return true;
+  if(l.includes('เบอร์ขนส่ง') && l.includes('โทร')) return true;
+  return false;
+}
+function isAdminTrackingMessage(text){
+  if(!text) return false;
+  const l = normalizeText(text).toLowerCase();
+  if(isAdminCourierCallCheck(text)) return true;
+  const trk = extractTrackingNumber(text);
+  const courier = detectCourierName(text);
+  if(trk && (courier || l.includes('ขนส่ง') || l.includes('พัสดุ') || l.includes('เลข'))) return true;
+  if(courier && (l.includes('ขนส่ง') || l.includes('พัสดุ') || l.includes('เลข'))) return true;
+  if(l.includes('เลขพัสดุ') || l.includes('เบอร์ขนส่ง')) return true;
+  return false;
+}
+function isLastModelTracking(history){
+  if(!Array.isArray(history) || !history.length) return false;
+  for(let i = history.length - 1; i >= Math.max(0, history.length - 3); i--){
+    const h = history[i];
+    if(!h || h.role !== 'model') continue;
+    const t = String(h.text || '').toLowerCase();
+    if(t.includes('เช็คพัสดุ') || t.includes('รีบตามให้') || t.includes('แก้เบอร์โทรในระบบ') || t.includes('โทรหาไหม') || t.includes('เบอร์ขนส่ง') || isAdminTrackingMessage(t)) return true;
+    break;
+  }
+  return false;
+}
+function buildTrackingPhoneConfirmText(phone){
+  return formatPhone(phone) + '\n\n👆👆รบกวน ตรวจสอบเบอร์โทรอีก 1 รอบจ้า\n.\n.\nเบอร์โทรถูกต้องนะจ้ะ🥰';
+}
+function isWrongPhoneText(text){
+  if(!text) return false;
+  const s = normalizeText(text).toLowerCase();
+  const words = [
+    'เบอร์ผิด','ให้เบอร์ผิด','แจ้งเบอร์ผิด','พิมพ์เบอร์ผิด','ลงเบอร์ผิด','บอกเบอร์ผิด','ส่งเบอร์ผิด','ผิดเบอร์',
+    'เปลี่ยนเบอร์','แก้เบอร์','แก้ไขเบอร์','ขอแก้เบอร์','ขอเปลี่ยนเบอร์',
+    'ใช้เบอร์นี้','ใช้เบอร์ใหม่','เปลี่ยนเป็นเบอร์','แก้เป็นเบอร์','แก้เป็น','เป็นเบอร์นี้','เบอร์นี้แทน','เบอร์ใหม่',
+    'ไม่ได้ใช้เบอร์นั้น','เบอร์นั้นเลิกใช้','เบอร์เก่าเลิกใช้','เบอร์นั้นไม่ใช้','เลิกใช้เบอร์',
+    'เบอร์ไม่ถูก','ไม่ถูก','ไม่ถุก','ไม่ใช่เบอร์นี้','ไม่ใช่เบอร์นั้น','คนละเบอร์','ผิดค่ะ','ผิดคะ','ผิดจ้า','ผิดครับ','ผิดจ้ะ'
+  ];
+  return words.some(function(w){ return s.includes(w); });
+}
+function classifyCourierCallReply(text){
+  if(!text) return 'OTHER';
+  const s = normalizeText(text).toLowerCase().trim();
+  // เช็คเบอร์ผิดก่อนเสมอ (รองรับ "ไม่โทรค่ะ ขอโทษเบอร์ผิด แก้เป็น 08...")
+  if(isWrongPhoneText(s)) return 'WRONG_PHONE';
+  // เช็ค "ไม่โทร" ก่อน "โทร" เพราะมีคำว่า "โทร" ซ้อนอยู่ข้างใน
+  const noCallWords = [
+    'ไม่โทร','ไม่ได้โทร','ไม่เห็นโทร','ไม่เหนโทร','ไม่เห็นมีใครโทร','ไม่เห็นมีคนโทร','ไม่เหนมีใครโทร','ไม่เหนมีคนโทร','ไม่เห็นเขาโทร','ไม่เห็นเค้าโทร',
+    'ไม่มีใครโทร','ไม่มีคนโทร','ไม่มีโทร','ไม่มีสาย','ยังไม่มีสาย','ไม่มีสายเข้า','ไม่เคยโทร','ไม่เคยติดต่อ',
+    'บ่โทร','บ่ได้โทร','ยังไม่ได้โทร','ยังไม่โทร','ยังไม่เคยโทร','ไม่ติดต่อ','ไม่ได้ติดต่อ','เงียบเลย','เงียบกริบ','หายเงียบ','ไม่ทักไม่โทร','ไม่ได้รับสายจากขนส่งเลย','ไม่เห็นมีสาย'
+  ];
+  if(noCallWords.some(function(w){ return s.includes(w); })) return 'NOT_CALLED';
+  const calledWords = [
+    'โทรหา','โทรมา','โทรแล้ว','โทรเข้า','โทรแจ้ง','โทรอยู่','โทรแต่','โทรนะ','โทรเมื่อ','โทรตอน','โทรบอก','โทรคุย',
+    'รับไม่ทัน','รับสายไม่ทัน','ไม่ได้รับสาย','พลาดสาย','โทรติด','คุยกับขนส่ง','คุยแล้ว','เขาโทร','เค้าโทร','ขนส่งโทร','พนักงานโทร'
+  ];
+  if(calledWords.some(function(w){ return s.includes(w); })) return 'CALLED';
+  if(/^(?:โทร|โทรค่ะ|โทรคะ|โทรครับ|โทรจ้า|โทรจ้ะ|โทรเเล้ว|โทรแล้ว)$/.test(s)) return 'CALLED';
+  if(/^(?:ไม่|ไม่ค่ะ|ไม่คะ|ไม่ครับ|ไม่จ้า|ไม่จ้ะ|ไม่มี|ไม่มีค่ะ|ไม่มีคะ|ไม่มีครับ|ไม่มีจ้า|เงียบ|ยัง)$/.test(s)) return 'NOT_CALLED';
+  return 'UNKNOWN';
+}
+async function classifyCourierCallReplyWithGemini(text){
+  if(!GEMINI_API_KEY || !text) return 'OTHER';
+  try{
+    const prompt = 'ร้านค้าเพิ่งถามลูกค้าว่า "ของถึงหลายวันแล้วขนส่งโทรหาไหมจ้ะ" ให้จำแนกคำตอบลูกค้าเป็น 1 คำเท่านั้น: CALLED หรือ NOT_CALLED หรือ WRONG_PHONE หรือ OTHER ห้ามมีคำอื่น\n'
+      + 'ข้อความลูกค้า: "' + String(text).replace(/"/g, '').slice(0, 300) + '"\n'
+      + 'เกณฑ์:\n'
+      + '- WRONG_PHONE: ลูกค้าแจ้งว่าให้เบอร์ผิด ขอเปลี่ยนเบอร์ หรือแจ้งเบอร์ใหม่แทน\n'
+      + '- NOT_CALLED: ลูกค้าบอกว่าขนส่งไม่โทรหาเลย ไม่มีใครโทรมา ยังไม่มีสายเข้า หรือเงียบเลย\n'
+      + '- CALLED: ลูกค้าบอกว่าขนส่งโทรหา/โทรมาแล้ว (แม้จะตามด้วย "แต่..." เช่น โทรแต่ไม่ได้รับ โทรแต่บอกจะส่งวันอื่น โทรแต่ไม่รอ โทรแต่หาบ้านไม่เจอ)\n'
+      + '- OTHER: ลูกค้าคุยเรื่องอื่นที่ไม่ใช่คำตอบว่าขนส่งโทรหาหรือไม่ เช่น สั่งสินค้าเพิ่ม ถามราคา';
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0, maxOutputTokens: 10 } })
+    });
+    const data = await res.json();
+    const txt = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] ? data.candidates[0].content.parts[0].text : '';
+    const v = String(txt || '').trim().toUpperCase();
+    console.log('[COURIER-CALL-AI] verdict=' + v + ' text=' + String(text).slice(0, 80).replace(/\n/g, ' '));
+    if(v.includes('WRONG_PHONE')) return 'WRONG_PHONE';
+    if(v.includes('NOT_CALLED')) return 'NOT_CALLED';
+    if(v.includes('CALLED')) return 'CALLED';
+    return 'OTHER';
+  } catch(e){
+    console.log('[COURIER-CALL-AI] fail', e.message);
+    return 'OTHER';
+  }
+}
 function isNotHomeQuestion(text){
   if(!text) return false;
   const s = normalizeText(text).toLowerCase();
@@ -1022,6 +1141,25 @@ function syncOrderPassively(order, role, rawText){
   if(!text) return;
 
   if(role === 'model'){
+    // แอดมินส่งเลขพัสดุ / ขนส่ง / ข้อความถามว่าขนส่งโทรหาไหม -> เก็บเลขพัสดุ + ปิดการซ้ำรีวิว 10 นาที + เข้าสู่โหมดรอคำตอบเรื่องขนส่งโทรหา
+    const adminTrk = extractTrackingNumber(text);
+    const adminCourier = detectCourierName(text);
+    if(adminTrk){
+      order.trackingNumber = adminTrk;
+      if(adminCourier) order.courier = adminCourier;
+      order.trackingSentAt = Date.now();
+    } else if(adminCourier && (text.includes('ขนส่ง') || text.includes('พัสดุ'))){
+      order.courier = adminCourier;
+    }
+    if(isAdminCourierCallCheck(text)){
+      order.skipReviewFollowup = true;
+      order.stage = 'await_courier_call_reply';
+      return;
+    }
+    if(isAdminTrackingMessage(text)){
+      order.skipReviewFollowup = true;
+      return;
+    }
     // แอดมินพิมพ์คุยเองระหว่าง stop -> อัปเดต stage ออเดอร์ตามบริบทเพื่อให้ตอนกด on บอทต่อบทได้เนียน
     if(text.includes('***') && /\bEnd\b/i.test(text)){
       order.stage = 'done';
@@ -1121,9 +1259,20 @@ async function recordPausedTurn(customerId, role, text, pageId){
     if(pageId) state.order.pageId = pageId;
     appendHistoryMerged(state.history, role, text);
     syncOrderPassively(state.order, role, text);
+    if(state.order.skipReviewFollowup){
+      clearReadFollowup(customerId);
+    }
     await saveState(customerId, state, { silent: true });
-    if(state.order.phone || state.order.addressDateText){
-      await saveTrackingProfile(customerId, { phone: state.order.phone, phone2: state.order.phone2, name: state.order.name, addressSentAt: state.order.addressSentAt, addressDateText: state.order.addressDateText });
+    if(state.order.phone || state.order.addressDateText || state.order.trackingNumber){
+      await saveTrackingProfile(customerId, {
+        phone: state.order.phone,
+        phone2: state.order.phone2,
+        name: state.order.name,
+        addressSentAt: state.order.addressSentAt,
+        addressDateText: state.order.addressDateText,
+        trackingNumber: state.order.trackingNumber,
+        courier: state.order.courier
+      });
     }
     console.log('[PAUSED-SYNC-' + (role === 'model' ? 'ADMIN' : 'USER') + '] customer=' + customerId + ' stage=' + state.order.stage + ' text=' + String(text).slice(0, 100).replace(/\n/g, ' '));
   } catch(e){
@@ -1286,8 +1435,8 @@ async function triggerReadFollowup(senderId, expectedBotReplyAt){
     const fresh = await getState(senderId);
     const o = fresh.order || {};
     if(!fresh.history || fresh.history.length === 0) return;
-    if(o.stage === 'done' || o.declined || o.reviewFollowupSent || o.pendingImageReply){
-      console.log('[FOLLOWUP-10M] skipped (stage=' + o.stage + ' declined=' + (!!o.declined) + ' sent=' + (!!o.reviewFollowupSent) + ') sender=' + senderId);
+    if(o.stage === 'done' || o.declined || o.reviewFollowupSent || o.pendingImageReply || o.skipReviewFollowup || TRACKING_STAGES.includes(o.stage) || isLastModelTracking(fresh.history)){
+      console.log('[FOLLOWUP-10M] skipped (stage=' + o.stage + ' declined=' + (!!o.declined) + ' sent=' + (!!o.reviewFollowupSent) + ' skipTrack=' + (!!o.skipReviewFollowup) + ') sender=' + senderId);
       return;
     }
     const lastUser = Math.max(o.lastUserMsgAt || 0, LAST_USER_MSG_AT.get(senderId) || 0);
@@ -1315,7 +1464,7 @@ async function handleReadEvent(senderId, watermark){
     const state = await getState(senderId);
     const o = state.order || {};
     if(!state.history || state.history.length === 0) return;
-    if(o.stage === 'done' || o.declined || o.reviewFollowupSent || o.pendingImageReply) return;
+    if(o.stage === 'done' || o.declined || o.reviewFollowupSent || o.pendingImageReply || o.skipReviewFollowup || TRACKING_STAGES.includes(o.stage) || isLastModelTracking(state.history)) return;
     const lastUser = Math.max(o.lastUserMsgAt || 0, LAST_USER_MSG_AT.get(senderId) || 0);
     const lastBot = Math.max(o.lastBotReplyAt || 0, LAST_BOT_REPLY_AT.get(senderId) || 0);
     if(!lastBot || lastUser > lastBot) return;
@@ -1438,9 +1587,11 @@ async function saveTrackingProfile(senderId, patch){
       phone2: patch.phone2 || existing.phone2 || '',
       name: patch.name || existing.name || '',
       addressSentAt: patch.addressSentAt || existing.addressSentAt || 0,
-      addressDateText: patch.addressDateText || existing.addressDateText || ''
+      addressDateText: patch.addressDateText || existing.addressDateText || '',
+      trackingNumber: patch.trackingNumber || existing.trackingNumber || '',
+      courier: patch.courier || existing.courier || ''
     };
-    if(!merged.phone && !merged.addressDateText && !merged.name) return;
+    if(!merged.phone && !merged.addressDateText && !merged.name && !merged.trackingNumber) return;
     await redis.set('track:' + String(senderId), JSON.stringify(merged), { ex: TRACKING_PROFILE_SECONDS });
   } catch(e){ console.log('saveTrackingProfile error', e.message); }
 }
@@ -1728,45 +1879,66 @@ async function sendTrackingToLineGroup(senderId, order, opts){
     const line2 = rawDateText ? (rawDateText + ' ' + LINE_TRACKING_PAGE_NAME) : ('ไม่พบวันที่ ' + LINE_TRACKING_PAGE_NAME);
     const msgText = line1 + '\n' + line2 + '\nขอเลขพัสดุจ้า';
 
-    if(!LINE_TRACKING_CHANNEL_ACCESS_TOKEN){
-      LAST_LINE_TRACKING = { time: nowStr, status: 'ข้าม (ยังไม่ได้ใส่ LINE_TRACKING_CHANNEL_ACCESS_TOKEN)', groupId: targetGroupId || '-', detail: msgText.replace(/\n/g, ' | ') };
-      console.log('[LINE-TRACKING] skipped: missing LINE_TRACKING_CHANNEL_ACCESS_TOKEN');
-      return { ok: false, reason: 'missing_token', hasPhone: !!phone };
-    }
-    if(!targetGroupId){
-      LAST_LINE_TRACKING = { time: nowStr, status: 'ข้าม (ยังไม่มี Group ID — เชิญบอท บี้ ตามของ เข้ากลุ่มแล้วพิมพ์ทัก 1 ครั้ง หรือใส่ LINE_TRACKING_GROUP_ID)', groupId: '-', detail: msgText.replace(/\n/g, ' | ') };
-      console.log('[LINE-TRACKING] skipped: missing LINE_TRACKING_GROUP_ID');
-      return { ok: false, reason: 'missing_group_id', hasPhone: !!phone };
-    }
-    const res = await fetch('https://api.line.me/v2/bot/message/push', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + LINE_TRACKING_CHANNEL_ACCESS_TOKEN
-      },
-      body: JSON.stringify({
-        to: targetGroupId,
-        messages: [{ type: 'text', text: msgText.slice(0, 4900) }]
-      })
-    });
-    const rawBody = await res.text();
-    let parsed = {};
-    try{ parsed = rawBody ? JSON.parse(rawBody) : {}; } catch(e){ parsed = { raw: rawBody }; }
-    if(!res.ok){
-      const errDetail = (parsed && parsed.message) ? parsed.message : ('HTTP ' + res.status + ' ' + rawBody.slice(0, 160));
-      LAST_LINE_TRACKING = { time: nowStr, status: 'ส่งไม่สำเร็จ ❌', groupId: targetGroupId, detail: errDetail };
-      console.log('[LINE-TRACKING] push error', res.status, errDetail);
-      return { ok: false, error: errDetail, hasPhone: !!phone };
-    }
-    STATS.lineTrackingSent = (STATS.lineTrackingSent || 0) + 1;
-    saveStats();
-    LAST_LINE_TRACKING = { time: nowStr, status: 'ส่งแจ้งตามของสำเร็จ ✅', groupId: targetGroupId, detail: msgText.replace(/\n/g, ' | ') };
-    console.log('[LINE-TRACKING] Pushed OK to group=' + targetGroupId + ' -> ' + msgText.replace(/\n/g, ' | '));
-    return { ok: true, hasPhone: !!phone, msgText: msgText };
+    const rPush = await pushTextToLineTrackingGroup(msgText, 'ส่งแจ้งตามของสำเร็จ ✅', '[LINE-TRACKING]', targetGroupId);
+    rPush.hasPhone = !!phone;
+    rPush.msgText = msgText;
+    return rPush;
   } catch(e){
     LAST_LINE_TRACKING = { time: nowStr, status: 'ส่งไม่สำเร็จ (network)', groupId: LINE_TRACKING_GROUP_ID || AUTO_LINE_TRACKING_GROUP_ID || '-', detail: e.message };
     console.log('[LINE-TRACKING] push fail', e.message);
     return { ok: false, error: e.message, hasPhone: false };
+  }
+}
+async function pushTextToLineTrackingGroup(msgText, okLabel, logTag, preResolvedGroupId){
+  const nowStr = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' });
+  const targetGroupId = (typeof preResolvedGroupId === 'string') ? preResolvedGroupId : await getEffectiveLineTrackingGroupId();
+  if(!LINE_TRACKING_CHANNEL_ACCESS_TOKEN){
+    LAST_LINE_TRACKING = { time: nowStr, status: 'ข้าม (ยังไม่ได้ใส่ LINE_TRACKING_CHANNEL_ACCESS_TOKEN)', groupId: targetGroupId || '-', detail: msgText.replace(/\n/g, ' | ') };
+    console.log(logTag + ' skipped: missing LINE_TRACKING_CHANNEL_ACCESS_TOKEN');
+    return { ok: false, reason: 'missing_token' };
+  }
+  if(!targetGroupId){
+    LAST_LINE_TRACKING = { time: nowStr, status: 'ข้าม (ยังไม่มี Group ID — เชิญบอท บี้ ตามของ เข้ากลุ่มแล้วพิมพ์ทัก 1 ครั้ง หรือใส่ LINE_TRACKING_GROUP_ID)', groupId: '-', detail: msgText.replace(/\n/g, ' | ') };
+    console.log(logTag + ' skipped: missing LINE_TRACKING_GROUP_ID');
+    return { ok: false, reason: 'missing_group_id' };
+  }
+  const res = await fetch('https://api.line.me/v2/bot/message/push', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer ' + LINE_TRACKING_CHANNEL_ACCESS_TOKEN
+    },
+    body: JSON.stringify({
+      to: targetGroupId,
+      messages: [{ type: 'text', text: String(msgText || '').slice(0, 4900) }]
+    })
+  });
+  const rawBody = await res.text();
+  let parsed = {};
+  try{ parsed = rawBody ? JSON.parse(rawBody) : {}; } catch(e){ parsed = { raw: rawBody }; }
+  if(!res.ok){
+    const errDetail = (parsed && parsed.message) ? parsed.message : ('HTTP ' + res.status + ' ' + rawBody.slice(0, 160));
+    LAST_LINE_TRACKING = { time: nowStr, status: 'ส่งไม่สำเร็จ ❌', groupId: targetGroupId, detail: errDetail };
+    console.log(logTag + ' push error', res.status, errDetail);
+    return { ok: false, error: errDetail };
+  }
+  STATS.lineTrackingSent = (STATS.lineTrackingSent || 0) + 1;
+  saveStats();
+  LAST_LINE_TRACKING = { time: nowStr, status: okLabel, groupId: targetGroupId, detail: String(msgText || '').replace(/\n/g, ' | ') };
+  console.log(logTag + ' Pushed OK to group=' + targetGroupId + ' -> ' + String(msgText || '').replace(/\n/g, ' | '));
+  return { ok: true };
+}
+async function sendTrackingPhoneCorrectionToLineGroup(oldPhone, newPhone){
+  const nowStr = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' });
+  try{
+    const oldClean = String(oldPhone || '').trim() || 'ไม่พบเบอร์เดิม';
+    const newClean = String(newPhone || '').trim();
+    const msgText = 'ลค.ที่ตามของเบอร์นี้ ' + oldClean + ' ให้เบอร์ผิด ต้องแก้เป็นเบอร์ ' + newClean + ' ครับผม';
+    return await pushTextToLineTrackingGroup(msgText, 'ส่งแจ้งแก้เบอร์ตามของสำเร็จ ✅', '[LINE-TRACKING-FIX]');
+  } catch(e){
+    LAST_LINE_TRACKING = { time: nowStr, status: 'ส่งไม่สำเร็จ (network)', groupId: LINE_TRACKING_GROUP_ID || AUTO_LINE_TRACKING_GROUP_ID || '-', detail: e.message };
+    console.log('[LINE-TRACKING-FIX] push fail', e.message);
+    return { ok: false, error: e.message };
   }
 }
 
@@ -2637,6 +2809,18 @@ function buildPendingStageFollowup(order){
   if(order.stage === 'await_transfer_slip' || order.stage === 'await_transfer_confirm'){
     return ASK_SLIP_REPLY;
   }
+  if(order.stage === 'await_tracking_phone'){
+    return 'รบกวนขอเบอร์โทรที่ใช้สั่งซื้อหน่อยจ้า เดี๋ยวทางร้านรีบเช็คพัสดุให้เลยค่า😘';
+  }
+  if(order.stage === 'await_tracking_phone_confirm' && (order.trackingOldPhone || order.phone)){
+    return buildTrackingPhoneConfirmText(order.trackingOldPhone || order.phone);
+  }
+  if(order.stage === 'await_tracking_new_phone'){
+    return 'รบกวนแจ้งเบอร์โทรที่ถูกต้องมาให้ทางร้านหน่อยจ้าคุณพี่ เดี๋ยวทางร้านแก้ในระบบให้ค่า🙏';
+  }
+  if(order.stage === 'await_tracking_new_phone_confirm' && order.pendingNewTrackingPhone){
+    return buildTrackingPhoneConfirmText(order.pendingNewTrackingPhone);
+  }
   return null;
 }
 function isPureGreetingForFastDelay(text, history){
@@ -2789,7 +2973,7 @@ async function handleOneMessaging(messaging){
       try{ await redis.del('track:' + senderId); } catch(e){}
       clearReadFollowup(senderId);
       state.history = [];
-      state.order = { qty: 0, codes: [], stage: 'idle', pageId: pageId || LAST_PAGE_ID, capiSent: false, lineSent: false, reviewFollowupSent: false, declined: false, paidAmount: 0, slipVerified: false, lastUserMsgAt: _nowUserMs };
+      state.order = { qty: 0, codes: [], stage: 'idle', pageId: pageId || LAST_PAGE_ID, capiSent: false, lineSent: false, reviewFollowupSent: false, declined: false, paidAmount: 0, slipVerified: false, skipReviewFollowup: false, trackingNumber: '', courier: '', trackingOldPhone: '', pendingNewTrackingPhone: '', lastUserMsgAt: _nowUserMs };
       await sendText(senderId, 'ล้างความจำแล้วจ้า เริ่มใหม่นะจ้ะคุณพี่😘');
       await sendWelcomeSequence(senderId);
       state.history.push({ role: 'user', text: _rawText }, { role: 'model', text: '[เริ่มใหม่ - ส่งรูปใหม่ทั้งหมด ' + IMAGE_ORDER.length + ' รูป + โปรโมชั่น 3 ก้อน]' });
@@ -2832,7 +3016,7 @@ async function handleOneMessaging(messaging){
     // จัดการข้อความ
     if(_rawText && _rawText.trim()){
       // ข้อ 6, 9, 102: หลังสรุปงานเสร็จแล้ว พิมพ์ "ไม่มีค่ะ" / "รอรับอย่างเดียว" / "โอเค" -> เงียบไม่ตอบ
-      if(order.stage === 'done' && isSilentAfterDone(_rawText)){
+      if((order.stage === 'done' || order.stage === 'tracking_done') && isSilentAfterDone(_rawText)){
         console.log('[SILENT-AFTER-DONE] Ignored sender=' + senderId + ' text=' + _rawText);
         return;
       }
@@ -3000,7 +3184,10 @@ async function processChatBatch(senderId, items){
       const n = normalizeCode(String(img.code).trim());
       if(n && !readCodes.includes(n)) readCodes.push(n);
     }
-    if(order.stage === 'done'){
+    if(order.stage === 'done' || order.stage === 'tracking_done'){
+      order.skipReviewFollowup = false;
+      order.trackingOldPhone = '';
+      order.pendingNewTrackingPhone = '';
       order.codes = [];
       order.colors = [];
       order.dressColors = [];
@@ -3224,6 +3411,177 @@ async function processChatBatch(senderId, items){
   }
 
   // =========================================================================
+  // 6.5) สถานะหลังแอดมินส่งเบอร์ขนส่งถามว่า "ของถึงหลายวันแล้วเขาโทรหาไหมจ้ะ"
+  //      2.1 โทรหาแต่... -> ขออภัยแทนขนส่ง รีบตามให้
+  //      2.2 ไม่โทรหาเลย -> ทวนเบอร์ลูกค้า ถ้าถูกขออภัย ถ้าเบอร์ผิดรับเบอร์ใหม่ ทวนอีกครั้ง แก้ให้ + แจ้งกลุ่ม บี้ ตามของ
+  // =========================================================================
+  if(['await_courier_call_reply','await_tracking_phone_confirm','await_tracking_new_phone','await_tracking_new_phone_confirm'].includes(order.stage)){
+    order.skipReviewFollowup = true;
+    clearReadFollowup(senderId);
+    const tpNow = await getTrackingProfile(senderId);
+    const savedTrackPhone = order.trackingOldPhone || order.phone || (tpNow && tpNow.phone) || '';
+    const trPhones = extractPhones(combinedText);
+    const trPhoneIssue = trPhones.length === 0 ? getPhoneLengthIssue(combinedText) : null;
+
+    if(order.stage === 'await_courier_call_reply'){
+      let verdict = classifyCourierCallReply(combinedText);
+      if(verdict === 'UNKNOWN'){
+        verdict = await classifyCourierCallReplyWithGemini(combinedText);
+      }
+      if(verdict === 'WRONG_PHONE'){
+        if(trPhoneIssue){
+          const repErrW = phoneErrorReply(trPhoneIssue);
+          addTextBubble('trk_phone_err', repErrW);
+          await flushBubbles(repErrW);
+          return;
+        }
+        order.trackingOldPhone = savedTrackPhone;
+        const diffNew = trPhones.find(function(p){ return p !== savedTrackPhone; }) || trPhones[0] || '';
+        if(diffNew && (!savedTrackPhone || diffNew !== savedTrackPhone)){
+          order.pendingNewTrackingPhone = diffNew;
+          order.stage = 'await_tracking_new_phone_confirm';
+          const repCfmNew = buildTrackingPhoneConfirmText(diffNew);
+          addTextBubble('trk_new_phone_cfm', repCfmNew);
+          await flushBubbles('[ตามของ - แจ้งเบอร์ใหม่ ' + diffNew + '] ' + repCfmNew);
+          return;
+        }
+        order.stage = 'await_tracking_new_phone';
+        const repAskNew = 'รบกวนแจ้งเบอร์โทรที่ถูกต้องมาให้ทางร้านหน่อยจ้าคุณพี่ เดี๋ยวทางร้านแก้ในระบบให้ค่า🙏';
+        addTextBubble('trk_ask_new_phone', repAskNew);
+        await flushBubbles(repAskNew);
+        return;
+      }
+      if(verdict === 'CALLED'){
+        order.stage = order.doneAt ? 'done' : 'tracking_done';
+        addTextBubble('courier_apology', COURIER_APOLOGY_REPLY);
+        await flushBubbles('[ตามของ - ขนส่งโทรหาแล้ว] ' + COURIER_APOLOGY_REPLY);
+        return;
+      }
+      if(verdict === 'NOT_CALLED'){
+        if(savedTrackPhone){
+          order.trackingOldPhone = savedTrackPhone;
+          order.stage = 'await_tracking_phone_confirm';
+          const repCfmOld = buildTrackingPhoneConfirmText(savedTrackPhone);
+          addTextBubble('trk_old_phone_cfm', repCfmOld);
+          await flushBubbles('[ตามของ - ขนส่งไม่โทร -> เช็คเบอร์เดิม ' + savedTrackPhone + '] ' + repCfmOld);
+          return;
+        }
+        order.stage = 'await_tracking_phone';
+        const repNeedP = 'สักครู่นะจ้ะคุณพี่ รบกวนขอเบอร์โทรที่ใช้สั่งซื้อหน่อยจ้า เดี๋ยวทางร้านตรวจสอบและรีบตามให้เลยค่า😘';
+        addTextBubble('trk_need_phone', repNeedP);
+        await flushBubbles(repNeedP);
+        return;
+      }
+    } else if(order.stage === 'await_tracking_phone_confirm'){
+      const isWrong = isWrongPhoneText(combinedText);
+      if(trPhones.length > 0){
+        const sentP = trPhones[0];
+        if(savedTrackPhone && sentP === savedTrackPhone && !isWrong){
+          order.stage = order.doneAt ? 'done' : 'tracking_done';
+          addTextBubble('courier_apology_ok', COURIER_APOLOGY_REPLY);
+          await flushBubbles('[ตามของ - ยืนยันเบอร์เดิมตรง] ' + COURIER_APOLOGY_REPLY);
+          return;
+        }
+        if(sentP !== savedTrackPhone){
+          order.trackingOldPhone = savedTrackPhone;
+          order.pendingNewTrackingPhone = sentP;
+          order.stage = 'await_tracking_new_phone_confirm';
+          const repCfmN = buildTrackingPhoneConfirmText(sentP);
+          addTextBubble('trk_new_cfm', repCfmN);
+          await flushBubbles('[ตามของ - ให้เบอร์ใหม่ ' + sentP + ' -> ทวนเบอร์] ' + repCfmN);
+          return;
+        }
+      }
+      if(trPhoneIssue){
+        const repErrC = phoneErrorReply(trPhoneIssue);
+        addTextBubble('trk_phone_err_c', repErrC);
+        await flushBubbles(repErrC);
+        return;
+      }
+      if(isWrong){
+        order.trackingOldPhone = savedTrackPhone;
+        order.stage = 'await_tracking_new_phone';
+        const repAskN = 'รบกวนแจ้งเบอร์โทรที่ถูกต้องมาให้ทางร้านหน่อยจ้าคุณพี่ เดี๋ยวทางร้านแก้ในระบบให้ค่า🙏';
+        addTextBubble('trk_ask_new', repAskN);
+        await flushBubbles(repAskN);
+        return;
+      }
+      if(isPhoneConfirmYes(combinedText)){
+        order.stage = order.doneAt ? 'done' : 'tracking_done';
+        addTextBubble('courier_apology_yes', COURIER_APOLOGY_REPLY);
+        await flushBubbles('[ตามของ - ยืนยันเบอร์เดิมถูก] ' + COURIER_APOLOGY_REPLY);
+        return;
+      }
+    } else if(order.stage === 'await_tracking_new_phone'){
+      if(trPhoneIssue){
+        const repErrN = phoneErrorReply(trPhoneIssue);
+        addTextBubble('trk_phone_err_n', repErrN);
+        await flushBubbles(repErrN);
+        return;
+      }
+      if(trPhones.length > 0){
+        const newP = trPhones[0];
+        order.pendingNewTrackingPhone = newP;
+        order.stage = 'await_tracking_new_phone_confirm';
+        const repCfmNP = buildTrackingPhoneConfirmText(newP);
+        addTextBubble('trk_cfm_np', repCfmNP);
+        await flushBubbles('[ตามของ - รับเบอร์ใหม่ ' + newP + ' -> ทวนเบอร์] ' + repCfmNP);
+        return;
+      }
+    } else if(order.stage === 'await_tracking_new_phone_confirm'){
+      const newPending = order.pendingNewTrackingPhone || '';
+      const isWrongN = isWrongPhoneText(combinedText);
+      if(trPhones.length > 0){
+        const sentNP = trPhones[0];
+        if(sentNP !== newPending){
+          order.pendingNewTrackingPhone = sentNP;
+          const repReCfm = buildTrackingPhoneConfirmText(sentNP);
+          addTextBubble('trk_recfm_np', repReCfm);
+          await flushBubbles('[ตามของ - เปลี่ยนเบอร์ใหม่เป็น ' + sentNP + ' -> ทวนเบอร์] ' + repReCfm);
+          return;
+        }
+        if(!isWrongN){
+          const oldP = order.trackingOldPhone || (tpNow && tpNow.phone) || 'ไม่พบเบอร์เดิม';
+          order.phone = newPending;
+          await saveTrackingProfile(senderId, { phone: newPending });
+          order.pendingNewTrackingPhone = '';
+          order.trackingOldPhone = '';
+          order.stage = order.doneAt ? 'done' : 'tracking_done';
+          addTextBubble('trk_fixed', TRACKING_PHONE_FIXED_REPLY);
+          await flushBubbles('[ตามของ - แก้เบอร์ ' + oldP + ' -> ' + newPending + '] ' + TRACKING_PHONE_FIXED_REPLY);
+          await sendTrackingPhoneCorrectionToLineGroup(oldP, newPending);
+          return;
+        }
+      }
+      if(trPhoneIssue){
+        const repErrNC = phoneErrorReply(trPhoneIssue);
+        addTextBubble('trk_phone_err_nc', repErrNC);
+        await flushBubbles(repErrNC);
+        return;
+      }
+      if(isWrongN){
+        order.stage = 'await_tracking_new_phone';
+        const repAgain = 'ขออภัยค่า รบกวนคุณพี่พิมพ์เบอร์โทรที่ถูกต้องมาอีกรอบนะจ้ะ🙏';
+        addTextBubble('trk_ask_again', repAgain);
+        await flushBubbles(repAgain);
+        return;
+      }
+      if(isPhoneConfirmYes(combinedText) && newPending){
+        const oldP = order.trackingOldPhone || (tpNow && tpNow.phone) || 'ไม่พบเบอร์เดิม';
+        order.phone = newPending;
+        await saveTrackingProfile(senderId, { phone: newPending });
+        order.pendingNewTrackingPhone = '';
+        order.trackingOldPhone = '';
+        order.stage = order.doneAt ? 'done' : 'tracking_done';
+        addTextBubble('trk_fixed_yes', TRACKING_PHONE_FIXED_REPLY);
+        await flushBubbles('[ตามของ - ยืนยันแก้เบอร์ ' + oldP + ' -> ' + newPending + '] ' + TRACKING_PHONE_FIXED_REPLY);
+        await sendTrackingPhoneCorrectionToLineGroup(oldP, newPending);
+        return;
+      }
+    }
+  }
+
+  // =========================================================================
   // 7) ตรวจจับ FAQ รายข้อความ (เพื่อให้หลายคำถามใน 30 วิ ตอบแยกก้อนทีละอัน!)
   // =========================================================================
   const unhandledTexts = [];
@@ -3257,6 +3615,8 @@ async function processChatBatch(senderId, items){
       isTrackingMsg = await isTrackingInquiryWithGemini(msg);
     }
     if(isTrackingMsg){
+      order.skipReviewFollowup = true;
+      clearReadFollowup(senderId);
       if(!sentTrackingInBatch){
         sentTrackingInBatch = true;
         const phoneFromMsg = phonesHere.length ? phonesHere[0] : (phonesInBatch.length ? phonesInBatch[0] : '');
@@ -3845,8 +4205,10 @@ async function processChatBatch(senderId, items){
     if(phonesInMsg.length > 0){
       const trPhone = phonesInMsg[0];
       order.phone = trPhone;
+      order.skipReviewFollowup = true;
+      clearReadFollowup(senderId);
       await sendTrackingToLineGroup(senderId, order, { phone: trPhone, pageId: pageId });
-      order.stage = order.doneAt ? 'done' : 'idle';
+      order.stage = order.doneAt ? 'done' : 'tracking_done';
       const replyTrDone = 'รับทราบจ้า เดี๋ยวทางร้านรีบเช็คพัสดุให้เลยค่า😘';
       history.push({ role: 'user', text: userText }, { role: 'model', text: '[ลูกค้าแจ้งเบอร์ตามของ ' + trPhone + '] ' + replyTrDone });
       await saveState(senderId, state);
@@ -3962,8 +4324,11 @@ async function processChatBatch(senderId, items){
   const codes = extractCodes(userText, { keepDuplicates: true });
   const kOrderMain = extractKrajomOrder(userText);
   if(codes.length){
-    const _wasDone = order.stage === 'done';
+    const _wasDone = (order.stage === 'done' || order.stage === 'tracking_done');
     if(_wasDone){
+      order.skipReviewFollowup = false;
+      order.trackingOldPhone = '';
+      order.pendingNewTrackingPhone = '';
       order.capiSent = false;
       order.lineSent = false;
       order.reviewFollowupSent = false;
@@ -4020,8 +4385,11 @@ async function processChatBatch(senderId, items){
   // =========================================================================
   const _colors = extractColors(userText);
   if(_colors.length && !isCOD(userText) && !isTransfer(userText)){
-    const _wasDoneC = order.stage === 'done';
+    const _wasDoneC = (order.stage === 'done' || order.stage === 'tracking_done');
     if(_wasDoneC){
+      order.skipReviewFollowup = false;
+      order.trackingOldPhone = '';
+      order.pendingNewTrackingPhone = '';
       order.capiSent = false;
       order.lineSent = false;
       order.reviewFollowupSent = false;
@@ -4074,8 +4442,11 @@ async function processChatBatch(senderId, items){
   // =========================================================================
   const qty = extractQty(userText);
   if(qty){
-    const _wasDoneQ = order.stage === 'done';
+    const _wasDoneQ = (order.stage === 'done' || order.stage === 'tracking_done');
     if(_wasDoneQ){
+      order.skipReviewFollowup = false;
+      order.trackingOldPhone = '';
+      order.pendingNewTrackingPhone = '';
       order.capiSent = false;
       order.lineSent = false;
       order.reviewFollowupSent = false;
