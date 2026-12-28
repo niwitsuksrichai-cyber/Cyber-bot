@@ -20,6 +20,9 @@ const LINE_SLIP_GROUP_ID = (process.env.LINE_SLIP_GROUP_ID || '').trim();
 const LINE_TRACKING_CHANNEL_ACCESS_TOKEN = (process.env.LINE_TRACKING_CHANNEL_ACCESS_TOKEN || '').trim();
 const LINE_TRACKING_GROUP_ID = (process.env.LINE_TRACKING_GROUP_ID || '').trim();
 const LINE_TRACKING_PAGE_NAME = (process.env.LINE_TRACKING_PAGE_NAME || 'เพจชุดนอน').trim();
+const LINE_CANNTANSWERS_CHANNEL_ACCESS_TOKEN = (process.env.LINE_CANNTANSWERS_CHANNEL_ACCESS_TOKEN || process.env.LINE_CANTANSWERS_CHANNEL_ACCESS_TOKEN || process.env.LINE_CANTANSWER_CHANNEL_ACCESS_TOKEN || '').trim();
+const LINE_CANNTANSWERS_GROUP_ID = (process.env.LINE_CANNTANSWERS_GROUP_ID || process.env.LINE_CANTANSWERS_GROUP_ID || process.env.LINE_CANTANSWER_GROUP_ID || '').trim();
+const WELCOME_IMAGE_BATCH_SIZE = 4;
 const COMMENT_AUTO_REPLY = (process.env.COMMENT_AUTO_REPLY || 'true').toLowerCase() !== 'false';
 const COMMENT_PRIVATE_REPLY = (process.env.COMMENT_PRIVATE_REPLY || 'true').toLowerCase() !== 'false';
 const COMMENT_REPLY_DELAY_MS = Math.max(1000, Number(process.env.COMMENT_REPLY_DELAY_MS) || 5000);
@@ -79,7 +82,7 @@ const LOWEST_PRICE_REPLY = 'ราคานี้ก็พิเศษถูก�
 const OLD_PROMO_REPLY = 'โปรนั้นหมดไปนานแล้วค่า';
 const OLD_PROMO_NOTIFY_REPLY = 'ไม่มีแล้วจ้า มีแต่ราคาจะขึ้นไปเรื่อยๆค่า ตอนนี้แนะนำ 4 ชุด 276.- ส่งฟรี คุ้มสุดเลยจ้าคุณพี่ รับ 4 ชุดเลยไหมจ้ะ🥰';
 
-const SYSTEM_PROMPT = "คุณเป็นแอดมินร้านชุดนอน ตอบภาษาไทย สุภาพ เรียบร้อย อบอุ่น เข้าใจว่าลูกค้าส่วนใหญ่เป็นผู้สูงอายุ จึงต้องตอบสั้น กระชับ อ่านง่าย ห้ามเขียนติดเป็นก้อนใหญ่ หากมีหลายคำถามให้แยกคำตอบแต่ละก้อนด้วยเครื่องหมาย || ห้ามแต่งราคาเอง ห้ามเดา ห้ามดุ ห้ามประชด ห้ามชิงสรุปออเดอร์เองก่อนลูกค้าเลือกวิธีจ่ายเงิน เรียกลูกค้าว่า คุณพี่ เท่านั้น ห้ามเรียก ลูก หนูๆ เธอ ตัวเอง\nข้อมูลร้านและสินค้า:\n- ชุดกระโจมอกอาบน้ำ 60.- (อกฟรีไซส์ 26-48 นิ้ว ยาว 41-42 นิ้ว)\n- ชุดนอนแขนระบาย 69.- (รหัส A และ B, อกฟรีไซส์ 34-50 นิ้ว ยาว 41-42 นิ้ว)\n- ชุดเดรสคอกลมมีแขน 69.- (รหัส ด, อกฟรีไซส์ 32-44 นิ้ว ยาว 41-42 นิ้ว; ลูกค้าพิมพ์ D ค ต ให้คิดเป็น ด)\n- คละรวมกันได้ 4 ชุดขึ้นไปส่งฟรี (1-3 ชุด ค่าส่ง 50.-) เก็บปลายทางไม่บวกเพิ่ม ยกเว้นพื้นที่ห่างไกลขนส่ง +50.-\n- เนื้อผ้า: ทำมาจากผ้าถุงจ้า ไม่หนา ไม่บางจนเกินไป กำลังพอดีค่า 😘\n- ขนส่ง: J&T สั่งวันนี้ส่งพรุ่งนี้ กทม.-ปริมณฑล 2-3 วัน ต่างจังหวัด 3-4 วัน\n- หน้าร้าน: ประชาอุทิศ 79 กทม. รับหน้าร้านต้อง 100 ตัวขึ้นไป\n- ไม่มีแบบกางเกง เป็นชุดของผู้ใหญ่ทั้งหมด ราคานี้พิเศษถูกที่สุดแล้วไม่ลดเพิ่ม โปรเก่า 3 ชุด 189 หมดไปนานแล้ว\nสคริปต์เฉพาะ:\n- ถามไซส์/รอบอก/น้ำหนัก/ใส่ได้ไหม ให้ตอบแบ่งบรรทัดเท่านั้น:\nเป็นฟรีไซส์ จ้า\n\nแขนระบาย\nรอบหน้าอก 34-50 นิ้ว\nยาว 41-42 นิ้ว\n\nชุดเดรสคอกลมมีแขน\nรอบหน้าอก 32-44 นิ้ว\nยาว 41-42 นิ้ว\n\nกระโจมอก\nรอบหน้าอก 26-48 นิ้ว\nยาว 41-42 นิ้ว\n\nขอรอบอกไม่เกินนี้จ้า\n- ถามใส่ไม่ได้คืนได้ไหม: ขอรอบอกไม่เกินตามที่แจ้งจ้า🥰\n- ถามตรงปกไหม: ผ้าสวย งานตรงปก  ผ้าไม่ลื่น ไม่มัน  ซับน้ำ  สีไม่ตกค่ะ การันตีลูกค้าเก่า ซื้อซ้ำค่า 👍👍✅✅\n- ถามแกะดูได้ไหม: แกะได้จ้า🥰\n- ลูกค้าพูดคุยทั่วไปตอนยังไม่สั่ง (เช่น จะสั่งให้พี่สาว ให้เพื่อนปีใหม่): ตอบ จ้า คุณพี่เลือกดูลายหรือแจ้งจำนวนชุดที่ต้องการได้เลยนะจ้ะ😘\n- ลูกค้าหัดขายเสื้อผ้า: ขอให้ขายดีๆค่า\n- ลูกค้าบอกว่าเคยสั่งมาใส่เอง / ขอตกลงราคาก่อน / ส่งเลยนะคะ: จ้า\n- ลูกค้าขอยกเลิกก่อน: ค่ะ\n- ลูกค้าไม่อยู่บ้าน: ถ้าไม่อยู่บ้านคุณพี่ก็สามารถฝากเงินไว้กับคนรู้จัก หรือโอนเงินให้พนักงานส่งของก็ได้ค่า🥰\n- ห้ามกล่าวหาลูกค้าเรื่องโอนเงิน หากยังไม่มีสลิปให้ขอสลิปอย่างสุภาพว่า: รบกวนคุณพี่ส่งรูปสลิปโอนเงินให้ทางร้านเช็คสักนิดนะจ้ะ😘";
+const SYSTEM_PROMPT = "คุณเป็นแอดมินร้านชุดนอน ตอบภาษาไทย สุภาพ เรียบร้อย อบอุ่น เข้าใจว่าลูกค้าส่วนใหญ่เป็นผู้สูงอายุ จึงต้องตอบสั้น กระชับ อ่านง่าย ห้ามเขียนติดเป็นก้อนใหญ่ หากมีหลายคำถามให้แยกคำตอบแต่ละก้อนด้วยเครื่องหมาย || ห้ามแต่งราคาเอง ห้ามเดา ห้ามดุ ห้ามประชด ห้ามชิงสรุปออเดอร์เองก่อนลูกค้าเลือกวิธีจ่ายเงิน เรียกลูกค้าว่า คุณพี่ เท่านั้น ห้ามเรียก ลูก หนูๆ เธอ ตัวเอง\nข้อมูลร้านและสินค้า:\n- ชุดกระโจมอกอาบน้ำ 60.- (อกฟรีไซส์ 26-48 นิ้ว ยาว 41-42 นิ้ว)\n- ชุดนอนแขนระบาย 69.- (รหัส A และ B, อกฟรีไซส์ 34-50 นิ้ว ยาว 41-42 นิ้ว)\n- ชุดเดรสคอกลมมีแขน 69.- (รหัส ด, อกฟรีไซส์ 32-44 นิ้ว ยาว 41-42 นิ้ว; ลูกค้าพิมพ์ D ค ต ให้คิดเป็น ด)\n- คละรวมกันได้ 4 ชุดขึ้นไปส่งฟรี (1-3 ชุด ค่าส่ง 50.-) เก็บปลายทางไม่บวกเพิ่ม ยกเว้นพื้นที่ห่างไกลขนส่ง +50.-\n- เนื้อผ้า: ทำมาจากผ้าถุงจ้า ไม่หนา ไม่บางจนเกินไป กำลังพอดีค่า 😘\n- ขนส่ง: J&T สั่งวันนี้ส่งพรุ่งนี้ กทม.-ปริมณฑล 2-3 วัน ต่างจังหวัด 3-4 วัน\n- หน้าร้าน: ประชาอุทิศ 79 กทม. รับหน้าร้านต้อง 100 ตัวขึ้นไป\n- ไม่มีแบบกางเกง เป็นชุดของผู้ใหญ่ทั้งหมด ราคานี้พิเศษถูกที่สุดแล้วไม่ลดเพิ่ม โปรเก่า 3 ชุด 189 หมดไปนานแล้ว\nสคริปต์เฉพาะ:\n- ถามไซส์/รอบอก/น้ำหนัก/ใส่ได้ไหม ให้ตอบแบ่งบรรทัดเท่านั้น:\nเป็นฟรีไซส์ จ้า\n\nแขนระบาย\nรอบหน้าอก 34-50 นิ้ว\nยาว 41-42 นิ้ว\n\nชุดเดรสคอกลมมีแขน\nรอบหน้าอก 32-44 นิ้ว\nยาว 41-42 นิ้ว\n\nกระโจมอก\nรอบหน้าอก 26-48 นิ้ว\nยาว 41-42 นิ้ว\n\nขอรอบอกไม่เกินนี้จ้า\n- ถามใส่ไม่ได้คืนได้ไหม: ขอรอบอกไม่เกินตามที่แจ้งจ้า🥰\n- ถามตรงปกไหม: ผ้าสวย งานตรงปก  ผ้าไม่ลื่น ไม่มัน  ซับน้ำ  สีไม่ตกค่ะ การันตีลูกค้าเก่า ซื้อซ้ำค่า 👍👍✅✅\n- ถามแกะดูได้ไหม: แกะได้จ้า🥰\n- ลูกค้าพูดคุยทั่วไปตอนยังไม่สั่ง (เช่น จะสั่งให้พี่สาว ให้เพื่อนปีใหม่): ตอบ จ้า คุณพี่เลือกดูลายหรือแจ้งจำนวนชุดที่ต้องการได้เลยนะจ้ะ😘\n- ลูกค้าหัดขายเสื้อผ้า: ขอให้ขายดีๆค่า\n- ลูกค้าบอกว่าเคยสั่งมาใส่เอง / ขอตกลงราคาก่อน / ส่งเลยนะคะ: จ้า\n- ลูกค้าขอยกเลิกก่อน: ค่ะ\n- ลูกค้าไม่อยู่บ้าน: ถ้าไม่อยู่บ้านคุณพี่ก็สามารถฝากเงินไว้กับคนรู้จัก หรือโอนเงินให้พนักงานส่งของก็ได้ค่า🥰\n- ห้ามกล่าวหาลูกค้าเรื่องโอนเงิน หากยังไม่มีสลิปให้ขอสลิปอย่างสุภาพว่า: รบกวนคุณพี่ส่งรูปสลิปโอนเงินให้ทางร้านเช็คสักนิดนะจ้ะ😘\n- สำคัญมาก (กรณีตอบไม่ได้): หากลูกค้าถามเรื่องที่ไม่มีในข้อมูลร้านด้านบน ห้ามเดา ห้ามแต่งคำตอบเอง (เช่น สินค้ามีตำหนิ/ชำรุด/ได้ของไม่ครบ/ส่งผิดลายผิดสี/ขอเปลี่ยนหรือคืนสินค้า/ขอคืนเงิน/เช็คสต็อกเฉพาะลายหรือสีว่ายังมีของไหม/ขอคุยกับแอดมินหรือเจ้าของร้าน/นัดเวลาส่งพิเศษ/เรื่องร้องเรียน หรือคำถามใดๆ ที่ไม่มั่นใจคำตอบ) ให้ตอบเพียงคำเดียวว่า [CANT_ANSWER] เท่านั้น ห้ามพิมพ์คำอื่นเพิ่ม";
 
 const REMOTE_DISTRICTS = ["เกาะช้าง","ทองผาภูมิ","สังขละบุรี","อมก๋อย","ดอยเต่า","ฮอด","สะเมิง","แม่แจ่ม","จอมทอง","กัลยาณิวัฒนา","เวียงแหง","ขุนตาล","เวียงแก่น","เวียงป่าเป้า","แม่สรวย","ปางมะผ้า","สบเมย","แม่ลาน้อย","แม่สะเรียง","ปาย","ขุนยวม","แม่พริก","เถิน","ทุ่งหัวช้าง","บ่อเกลือ","เชียงม่วน","อุ้มผาง","น้ำหนาว","เกาะลันตา","เมืองกระบี่","เกาะยาว","ตะกั่วทุ่ง","ตะกั่วป่า","เกาะพะงัน","เกาะสมุย","เมืองภูเก็ต","กะทู้","ถลาง","ธารโต","บันนังสตา","เบตง","เจาะไอร้อง","จะแนะ","สุไหงปาดี","สุไหงโกลก","สุคิริน","แว้ง","ศรีสาคร","รือเสาะ","ระแงะ","ตากใบ"];
 
@@ -1007,7 +1010,7 @@ function isLastModelTracking(history){
     const h = history[i];
     if(!h || h.role !== 'model') continue;
     const t = String(h.text || '').toLowerCase();
-    if(t.includes('เช็คพัสดุ') || t.includes('รีบตามให้') || t.includes('แก้เบอร์โทรในระบบ') || t.includes('โทรหาไหม') || t.includes('เบอร์ขนส่ง') || isAdminTrackingMessage(t)) return true;
+    if(t.includes('เช็คพัสดุ') || t.includes('รีบตามให้') || t.includes('แก้เบอร์โทรในระบบ') || t.includes('โทรหาไหม') || t.includes('เบอร์ขนส่ง') || t.includes('[aiตอบไม่ได้]') || t.includes('เดี๋ยวแอดมินรีบเข้ามา') || isAdminTrackingMessage(t)) return true;
     break;
   }
   return false;
@@ -1390,12 +1393,37 @@ async function callGeminiText(userText, history){
   if(data.error){ console.log('gemini error', JSON.stringify(data.error)); throw new Error(data.error.message); }
   return data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] ? data.candidates[0].content.parts[0].text : null;
 }
+function isNeedsAdminDirect(text){
+  if(!text) return false;
+  const s = normalizeText(text).toLowerCase();
+  const phrases = [
+    'ได้ของไม่ครบ','ของไม่ครบ','ได้ไม่ครบ','สินค้าไม่ครบ','ขาดไป','ขาด 1','ขาด1','ขาด 2','ขาด2',
+    'ส่งผิดลาย','ส่งผิดสี','ส่งผิดแบบ','ส่งผิดชุด','ได้ไม่ตรงที่สั่ง','ไม่ตรงที่สั่ง','ผิดลาย','ผิดสี',
+    'มีตำหนิ','สินค้าชำรุด','ของชำรุด','ผ้าขาด','ชุดขาด','เย็บขาด','รอยขาด','เปื้อน','สกปรก',
+    'ขอคืนเงิน','คืนเงิน','โอนเงินคืน','ขอเปลี่ยนสินค้า','ขอเปลี่ยนชุด','ขอคืนสินค้า','ขอคืนของ',
+    'คุยกับแอดมิน','คุยกับคน','ขอคุยกับเจ้าของ','ติดต่อแอดมิน','เรียกแอดมิน','แอดมินตัวจริง'
+  ];
+  return phrases.some(function(p){ return s.includes(p); });
+}
+function isAiCantAnswerReply(text){
+  if(!text) return true;
+  const raw = String(text).trim();
+  if(!raw) return true;
+  if(raw.toUpperCase().includes('[CANT_ANSWER]')) return true;
+  const s = normalizeText(raw).toLowerCase();
+  const signals = [
+    'เน็ตบอทสะดุด','ไม่ทราบข้อมูล','ไม่มีข้อมูล','รอแอดมิน','ให้แอดมิน','สอบถามแอดมิน','ติดต่อแอดมิน',
+    'ไม่สามารถตอบได้','ตอบไม่ได้','ขอตรวจสอบกับแอดมิน','ขอเช็คกับแอดมิน','ขอเช็กกับแอดมิน',
+    'ขอเช็คสต็อก','ขอเช็กสต็อก','ไม่แน่ใจข้อมูล'
+  ];
+  return signals.some(function(w){ return s.includes(w); });
+}
 async function askAI(userText, history){
   try{
     const r = await callGeminiText(userText, history);
-    if(r) return r;
+    if(r && String(r).trim()) return { ok: true, text: String(r).trim() };
   } catch(e){ console.log('gemini fail', e.message); }
-  return 'เน็ตบอทสะดุดแป๊บนึง คุณพี่พิมพ์มาอีกรอบหน่อยนะจ้ะ😘';
+  return { ok: false, text: '[CANT_ANSWER]' };
 }
 async function readImageWithGemini(imageUrl){
   if(!GEMINI_API_KEY) return null;
@@ -1475,6 +1503,7 @@ let LAST_CAPI = { time: '-', status: 'ยังไม่มียอดซื้
 let LAST_LINE = { time: '-', status: 'ยังไม่เคยส่งสรุปออเดอร์เข้ากลุ่ม LINE', groupId: LINE_GROUP_ID || '-', detail: '-' };
 let LAST_LINE_SLIP = { time: '-', status: 'ยังไม่เคยส่งสลิปเข้ากลุ่ม LINE', groupId: LINE_SLIP_GROUP_ID || '-', detail: '-' };
 let LAST_LINE_TRACKING = { time: '-', status: 'ยังไม่เคยส่งแจ้งตามของเข้ากลุ่ม LINE', groupId: LINE_TRACKING_GROUP_ID || '-', detail: '-' };
+let LAST_LINE_CANNTANSWERS = { time: '-', status: 'ยังไม่เคยส่งแจ้งคำถามที่ตอบไม่ได้เข้ากลุ่ม LINE', groupId: LINE_CANNTANSWERS_GROUP_ID || '-', detail: '-' };
 let LAST_COMMENT = { time: '-', fromName: '-', text: '-', commentId: '-', replyStatus: 'ยังไม่มีคอมเมนต์เข้า', inboxStatus: '-' };
 let LAST_FEED_RAW = { time: '-', detail: 'ยังไม่เคยได้รับสัญญาณ feed จาก Facebook เลย (เช็คการตั้งค่า Webhooks -> Page -> feed)' };
 let LAST_CONTROL = { time: '-', action: 'ยังไม่มีคำสั่ง stop / on', customerId: '-' };
@@ -1484,9 +1513,11 @@ let LAST_PAGE_ID = '';
 let AUTO_LINE_GROUP_ID = '';
 let AUTO_LINE_SLIP_GROUP_ID = '';
 let AUTO_LINE_TRACKING_GROUP_ID = '';
+let AUTO_LINE_CANNTANSWERS_GROUP_ID = '';
 const TEMP_SLIP_CACHE = new Map();
 const FB_NAME_CACHE = new Map();
-let STATS = { received: 0, sentImages: 0, skipped: 0, capiSent: 0, followupSent: 0, lineSent: 0, lineSlipSent: 0, lineTrackingSent: 0, commentReplied: 0, commentPrivateSent: 0, commentHidden: 0, commentAddressCopied: 0 };
+const FB_PAGE_NAME_CACHE = new Map();
+let STATS = { received: 0, sentImages: 0, skipped: 0, capiSent: 0, followupSent: 0, lineSent: 0, lineSlipSent: 0, lineTrackingSent: 0, lineCanntAnswersSent: 0, commentReplied: 0, commentPrivateSent: 0, commentHidden: 0, commentAddressCopied: 0 };
 const STARTED_AT = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' });
 const STARTED_MS = Date.now();
 const LAST_BOT_REPLY_AT = new Map();
@@ -1611,7 +1642,7 @@ async function handleReadEvent(senderId, watermark){
   }
 }
 
-async function loadStats(){ try{ const d = await redis.get('bot:stats'); if(d){ const pr = (typeof d === 'string') ? JSON.parse(d) : d; if(pr && typeof pr.received === 'number') STATS = Object.assign({ received: 0, sentImages: 0, skipped: 0, capiSent: 0, followupSent: 0, lineSent: 0, lineSlipSent: 0, lineTrackingSent: 0, commentReplied: 0, commentPrivateSent: 0, commentHidden: 0, commentAddressCopied: 0 }, pr); } }catch(e){} }
+async function loadStats(){ try{ const d = await redis.get('bot:stats'); if(d){ const pr = (typeof d === 'string') ? JSON.parse(d) : d; if(pr && typeof pr.received === 'number') STATS = Object.assign({ received: 0, sentImages: 0, skipped: 0, capiSent: 0, followupSent: 0, lineSent: 0, lineSlipSent: 0, lineTrackingSent: 0, lineCanntAnswersSent: 0, commentReplied: 0, commentPrivateSent: 0, commentHidden: 0, commentAddressCopied: 0 }, pr); } }catch(e){} }
 async function saveStats(){ try{ await redis.set('bot:stats', JSON.stringify(STATS)); }catch(e){} }
 function sanitizeLineTargetId(raw){
   if(!raw) return '';
@@ -1726,6 +1757,77 @@ async function getEffectiveLineTrackingGroupId(){
     }
   } catch(e){}
   return '';
+}
+async function loadLineCanntAnswersGroupId(){
+  try{
+    const g = await redis.get('bot:line_canntanswers_group_id');
+    const valid = sanitizeLineTargetId(g);
+    if(valid){
+      AUTO_LINE_CANNTANSWERS_GROUP_ID = valid;
+      if(!sanitizeLineTargetId(LINE_CANNTANSWERS_GROUP_ID)) LAST_LINE_CANNTANSWERS.groupId = AUTO_LINE_CANNTANSWERS_GROUP_ID;
+    }
+  } catch(e){}
+}
+async function saveLineCanntAnswersGroupId(groupId){
+  try{
+    const valid = sanitizeLineTargetId(groupId);
+    if(!valid) return;
+    AUTO_LINE_CANNTANSWERS_GROUP_ID = valid;
+    await redis.set('bot:line_canntanswers_group_id', AUTO_LINE_CANNTANSWERS_GROUP_ID);
+    LAST_LINE_CANNTANSWERS.groupId = sanitizeLineTargetId(LINE_CANNTANSWERS_GROUP_ID) || AUTO_LINE_CANNTANSWERS_GROUP_ID;
+    console.log('[LINE-CANNTANSWERS] Saved auto groupId=' + AUTO_LINE_CANNTANSWERS_GROUP_ID);
+  } catch(e){ console.log('saveLineCanntAnswersGroupId error', e.message); }
+}
+async function getEffectiveLineCanntAnswersGroupId(){
+  const envValid = sanitizeLineTargetId(LINE_CANNTANSWERS_GROUP_ID);
+  if(envValid) return envValid;
+  if(LINE_CANNTANSWERS_GROUP_ID) console.log('[LINE-CANNTANSWERS] WARNING: Invalid LINE_CANNTANSWERS_GROUP_ID env="' + LINE_CANNTANSWERS_GROUP_ID + '" -> falling back to auto Redis groupId');
+  const memValid = sanitizeLineTargetId(AUTO_LINE_CANNTANSWERS_GROUP_ID);
+  if(memValid) return memValid;
+  try{
+    const g = await redis.get('bot:line_canntanswers_group_id');
+    const rValid = sanitizeLineTargetId(g);
+    if(rValid){
+      AUTO_LINE_CANNTANSWERS_GROUP_ID = rValid;
+      return AUTO_LINE_CANNTANSWERS_GROUP_ID;
+    }
+  } catch(e){}
+  return '';
+}
+async function getFacebookPageName(pageId){
+  const pid = String(pageId || process.env.PAGE_ID || LAST_PAGE_ID || '').trim();
+  const cacheKey = pid || 'me';
+  if(FB_PAGE_NAME_CACHE.has(cacheKey)) return FB_PAGE_NAME_CACHE.get(cacheKey);
+  try{
+    const cached = await redis.get('fb:pagename:' + cacheKey);
+    if(cached && typeof cached === 'string' && cached.trim()){
+      const cleanC = cached.trim();
+      FB_PAGE_NAME_CACHE.set(cacheKey, cleanC);
+      return cleanC;
+    }
+  } catch(e){}
+  const tokens = [];
+  if(PAGE_ACCESS_TOKEN) tokens.push(PAGE_ACCESS_TOKEN);
+  if(COMMENT_ACCESS_TOKEN && COMMENT_ACCESS_TOKEN !== PAGE_ACCESS_TOKEN) tokens.push(COMMENT_ACCESS_TOKEN);
+  const targets = pid ? [pid, 'me'] : ['me'];
+  for(const tgt of targets){
+    for(const tok of tokens){
+      try{
+        const res = await fetch('https://graph.facebook.com/v19.0/' + encodeURIComponent(tgt) + '?fields=name&access_token=' + encodeURIComponent(tok));
+        const data = await res.json();
+        if(data && !data.error && data.name){
+          const pName = String(data.name).trim();
+          if(pName){
+            FB_PAGE_NAME_CACHE.set(cacheKey, pName);
+            try{ await redis.set('fb:pagename:' + cacheKey, pName, { ex: 30 * 24 * 60 * 60 }); } catch(e){}
+            console.log('[FB-PAGE] OK name=' + pName);
+            return pName;
+          }
+        }
+      } catch(e){}
+    }
+  }
+  return (process.env.PAGE_NAME || LINE_TRACKING_PAGE_NAME || 'เพจชุดนอน').trim();
 }
 async function getTrackingProfile(senderId){
   try{
@@ -1875,6 +1977,7 @@ loadStats();
 loadLineGroupId();
 loadLineSlipGroupId();
 loadLineTrackingGroupId();
+loadLineCanntAnswersGroupId();
 function escHtml(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 async function sendOrderToLineGroup(summaryText, order, opts){
@@ -2096,6 +2199,60 @@ async function sendTrackingPhoneCorrectionToLineGroup(oldPhone, newPhone){
   } catch(e){
     LAST_LINE_TRACKING = { time: nowStr, status: 'ส่งไม่สำเร็จ (network)', groupId: LINE_TRACKING_GROUP_ID || AUTO_LINE_TRACKING_GROUP_ID || '-', detail: e.message };
     console.log('[LINE-TRACKING-FIX] push fail', e.message);
+    return { ok: false, error: e.message };
+  }
+}
+async function sendCanntAnswersToLineGroup(senderId, order, questionText, pageId){
+  const nowStr = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' });
+  try{
+    const targetGroupId = await getEffectiveLineCanntAnswersGroupId();
+    const pid = pageId || (order && order.pageId) || LAST_PAGE_ID || '';
+    const fbName = (await getFacebookUserName(senderId, order, pid)) || ((order && order.name) ? cleanName(order.name) : '') || senderId || '-';
+    const pageName = await getFacebookPageName(pid);
+    const cleanQ = String(questionText || '').trim().slice(0, 1000) || '-';
+    const msgText = 'ชื่อเฟส: ' + fbName
+      + '\nชื่อเพจ: ' + pageName
+      + '\nคำถาม: ' + cleanQ
+      + '\n\nตอบไม่ได้ครับผม';
+
+    if(!LINE_CANNTANSWERS_CHANNEL_ACCESS_TOKEN){
+      LAST_LINE_CANNTANSWERS = { time: nowStr, status: 'ข้าม (ยังไม่ได้ใส่ LINE_CANNTANSWERS_CHANNEL_ACCESS_TOKEN)', groupId: targetGroupId || '-', detail: msgText.replace(/\n/g, ' | ') };
+      console.log('[LINE-CANNTANSWERS] skipped: missing LINE_CANNTANSWERS_CHANNEL_ACCESS_TOKEN');
+      return { ok: false, reason: 'missing_token' };
+    }
+    if(!targetGroupId){
+      LAST_LINE_CANNTANSWERS = { time: nowStr, status: 'ข้าม (ยังไม่มี Group ID — เชิญบอทเข้ากลุ่มแล้วพิมพ์ทัก 1 ครั้ง หรือใส่ LINE_CANNTANSWERS_GROUP_ID)', groupId: '-', detail: msgText.replace(/\n/g, ' | ') };
+      console.log('[LINE-CANNTANSWERS] skipped: missing LINE_CANNTANSWERS_GROUP_ID');
+      return { ok: false, reason: 'missing_group_id' };
+    }
+    const res = await fetch('https://api.line.me/v2/bot/message/push', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + LINE_CANNTANSWERS_CHANNEL_ACCESS_TOKEN
+      },
+      body: JSON.stringify({
+        to: targetGroupId,
+        messages: [{ type: 'text', text: msgText.slice(0, 4900) }]
+      })
+    });
+    const rawBody = await res.text();
+    let parsed = {};
+    try{ parsed = rawBody ? JSON.parse(rawBody) : {}; } catch(e){ parsed = { raw: rawBody }; }
+    if(!res.ok){
+      const errDetail = (parsed && parsed.message) ? parsed.message : ('HTTP ' + res.status + ' ' + rawBody.slice(0, 160));
+      LAST_LINE_CANNTANSWERS = { time: nowStr, status: 'ส่งไม่สำเร็จ ❌', groupId: targetGroupId, detail: errDetail };
+      console.log('[LINE-CANNTANSWERS] push error to=' + targetGroupId, res.status, errDetail);
+      return { ok: false, error: errDetail };
+    }
+    STATS.lineCanntAnswersSent = (STATS.lineCanntAnswersSent || 0) + 1;
+    saveStats();
+    LAST_LINE_CANNTANSWERS = { time: nowStr, status: 'ส่งแจ้งตอบไม่ได้สำเร็จ ✅', groupId: targetGroupId, detail: fbName + ' | ' + cleanQ.slice(0, 60).replace(/\n/g, ' ') };
+    console.log('[LINE-CANNTANSWERS] Pushed OK to group=' + targetGroupId + ' -> ' + msgText.replace(/\n/g, ' | '));
+    return { ok: true };
+  } catch(e){
+    LAST_LINE_CANNTANSWERS = { time: nowStr, status: 'ส่งไม่สำเร็จ (network)', groupId: LINE_CANNTANSWERS_GROUP_ID || AUTO_LINE_CANNTANSWERS_GROUP_ID || '-', detail: e.message };
+    console.log('[LINE-CANNTANSWERS] push fail', e.message);
     return { ok: false, error: e.message };
   }
 }
@@ -2732,10 +2889,20 @@ function resolveLocalImageFile(code){
   return base + '.jpg';
 }
 async function sendWelcomeSequence(senderId){
-  console.log('sendWelcome BASE_URL=' + BASE_URL + ' images=' + IMAGE_ORDER.length);
+  console.log('sendWelcome BASE_URL=' + BASE_URL + ' images=' + IMAGE_ORDER.length + ' batchSize=' + WELCOME_IMAGE_BATCH_SIZE);
   if(BASE_URL){
-    for(const code of IMAGE_ORDER){
-      try{ await sendImage(senderId, BASE_URL + '/images/' + resolveLocalImageFile(code)); await sleep(600); } catch(e){ console.log('send image fail', code, e.message); }
+    for(let i = 0; i < IMAGE_ORDER.length; i += WELCOME_IMAGE_BATCH_SIZE){
+      const chunk = IMAGE_ORDER.slice(i, i + WELCOME_IMAGE_BATCH_SIZE);
+      await Promise.all(chunk.map(async function(code){
+        try{
+          await sendImage(senderId, BASE_URL + '/images/' + resolveLocalImageFile(code));
+        } catch(e){
+          console.log('send image fail', code, e.message);
+        }
+      }));
+      if(i + WELCOME_IMAGE_BATCH_SIZE < IMAGE_ORDER.length){
+        await sleep(450);
+      }
     }
   }
   await sendText(senderId, MSG1); await sleep(500); await sendText(senderId, MSG2); await sleep(500); await sendText(senderId, MSG3);
@@ -2792,19 +2959,21 @@ app.get('/', function(req,res){
   const activeLineGroup = sanitizeLineTargetId(LINE_GROUP_ID) || sanitizeLineTargetId(AUTO_LINE_GROUP_ID) || '';
   const activeLineSlipGroup = sanitizeLineTargetId(LINE_SLIP_GROUP_ID) || sanitizeLineTargetId(AUTO_LINE_SLIP_GROUP_ID) || '';
   const activeLineTrackingGroup = sanitizeLineTargetId(LINE_TRACKING_GROUP_ID) || sanitizeLineTargetId(AUTO_LINE_TRACKING_GROUP_ID) || '';
+  const activeLineCanntAnswersGroup = sanitizeLineTargetId(LINE_CANNTANSWERS_GROUP_ID) || sanitizeLineTargetId(AUTO_LINE_CANNTANSWERS_GROUP_ID) || '';
   const html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bot Check</title><style>body{font-family:sans-serif;max-width:640px;margin:24px auto;padding:0 16px;line-height:1.7}code{background:#f1f1f1;padding:2px 6px;border-radius:6px;word-break:break-all}.ok{color:#16a34a}.bad{color:#dc2626}.box{border:1px solid #ddd;border-radius:12px;padding:14px;margin:12px 0}h1{font-size:22px}</style></head><body>'
     + '<h1>Bot Check ✅</h1>'
     + '<div class="box"><b>Status:</b> <span class="ok">Bot is running</span><br><b>Started:</b> ' + escHtml(STARTED_AT) + ' (Bangkok)<br><b>Uptime:</b> ' + upMin + ' นาที<br><b>BASE_URL:</b> <code>' + escHtml(BASE_URL) + '</code></div>'
     + '<div class="box"><b>Page ID ล่าสุด:</b> <code>' + escHtml(LAST_EVENT.pageId || 'ยังไม่มีข้อความเข้า') + '</code><br><b>Sender ID ล่าสุด:</b> <code>' + escHtml(LAST_EVENT.senderId || 'ยังไม่มีข้อความเข้า') + '</code><br><b>ข้อความล่าสุด:</b> ' + escHtml(LAST_EVENT.text) + '<br><b>เวลา:</b> ' + escHtml(LAST_EVENT.time) + '<br><b>ข้อความทั้งหมด:</b> ' + LAST_EVENT.count + ' ข้อความ</div>'
-    + '<div class="box"><b>สถานะการส่งรูป (Images):</b><br><b>รูปต้อนรับทั้งหมด:</b> ' + IMAGE_ORDER.length + ' รูป (ส่งทีละ 1 รูป)<br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_IMAGE.status) + ' (' + escHtml(LAST_IMAGE.time) + ')<br><b>ไฟล์ล่าสุด:</b> <code>' + escHtml(LAST_IMAGE.file) + '</code> &nbsp;|&nbsp; <b>วิธีส่ง:</b> <code>' + escHtml(LAST_IMAGE.method) + '</code><br><b>รายละเอียด:</b> <code>' + escHtml(LAST_IMAGE.detail) + '</code><br><b>ส่งรูปสะสม:</b> ' + (STATS.sentImages || 0) + ' รูป</div>'
+    + '<div class="box"><b>สถานะการส่งรูป (Images):</b><br><b>รูปต้อนรับทั้งหมด:</b> ' + IMAGE_ORDER.length + ' รูป (ส่งทีละ ' + WELCOME_IMAGE_BATCH_SIZE + ' รูป | รูปอื่นส่งทีละ 1 รูป)<br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_IMAGE.status) + ' (' + escHtml(LAST_IMAGE.time) + ')<br><b>ไฟล์ล่าสุด:</b> <code>' + escHtml(LAST_IMAGE.file) + '</code> &nbsp;|&nbsp; <b>วิธีส่ง:</b> <code>' + escHtml(LAST_IMAGE.method) + '</code><br><b>รายละเอียด:</b> <code>' + escHtml(LAST_IMAGE.detail) + '</code><br><b>ส่งรูปสะสม:</b> ' + (STATS.sentImages || 0) + ' รูป</div>'
     + '<div class="box"><b>สรุปออเดอร์เข้ากลุ่ม LINE:</b><br><b>LINE Webhook URL:</b> <code>' + escHtml(BASE_URL + '/line-webhook') + '</code><br><b>Group ID ที่ใช้งานอยู่:</b> <code>' + escHtml(activeLineGroup || 'ยังไม่มี (เชิญบอทเข้ากลุ่ม LINE แล้วพิมพ์ทัก 1 ครั้ง)') + '</code><br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_LINE.status) + ' (' + escHtml(LAST_LINE.time) + ')<br><b>รายละเอียด:</b> <code>' + escHtml(LAST_LINE.detail) + '</code><br><b>ส่งเข้ากลุ่มสะสม:</b> ' + (STATS.lineSent || 0) + ' ออเดอร์</div>'
     + '<div class="box"><b>ส่งสลิปโอนเงินเข้ากลุ่ม LINE (โทนี่ ส่งสลิป):</b><br><b>LINE Slip Webhook URL:</b> <code>' + escHtml(BASE_URL + '/line-slip-webhook') + '</code><br><b>Slip Group ID ที่ใช้งานอยู่:</b> <code>' + escHtml(activeLineSlipGroup || 'ยังไม่มี (เชิญบอทเข้ากลุ่มสลิปแล้วพิมพ์ทัก 1 ครั้ง หรือใส่ LINE_SLIP_GROUP_ID)') + '</code><br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_LINE_SLIP.status) + ' (' + escHtml(LAST_LINE_SLIP.time) + ')<br><b>รายละเอียด:</b> <code>' + escHtml(LAST_LINE_SLIP.detail) + '</code><br><b>ส่งสลิปสะสม:</b> ' + (STATS.lineSlipSent || 0) + ' สลิป</div>'
     + '<div class="box"><b>แจ้งตามของเข้ากลุ่ม LINE (บี้ ตามของ):</b><br><b>LINE Tracking Webhook URL:</b> <code>' + escHtml(BASE_URL + '/line-tracking-webhook') + '</code><br><b>Tracking Group ID ที่ใช้งานอยู่:</b> <code>' + escHtml(activeLineTrackingGroup || 'ยังไม่มี (เชิญบอท บี้ ตามของ เข้ากลุ่มแล้วพิมพ์ทัก 1 ครั้ง หรือใส่ LINE_TRACKING_GROUP_ID)') + '</code><br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_LINE_TRACKING.status) + ' (' + escHtml(LAST_LINE_TRACKING.time) + ')<br><b>รายละเอียด:</b> <code>' + escHtml(LAST_LINE_TRACKING.detail) + '</code><br><b>ส่งแจ้งตามของสะสม:</b> ' + (STATS.lineTrackingSent || 0) + ' ครั้ง</div>'
+    + '<div class="box"><b>แจ้งคำถามที่ AI ตอบไม่ได้เข้ากลุ่ม LINE:</b><br><b>LINE CanntAnswers Webhook URL:</b> <code>' + escHtml(BASE_URL + '/line-canntanswers-webhook') + '</code><br><b>CanntAnswers Group ID ที่ใช้งานอยู่:</b> <code>' + escHtml(activeLineCanntAnswersGroup || 'ยังไม่มี (เชิญบอทเข้ากลุ่มแล้วพิมพ์ทัก 1 ครั้ง หรือใส่ LINE_CANNTANSWERS_GROUP_ID)') + '</code><br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_LINE_CANNTANSWERS.status) + ' (' + escHtml(LAST_LINE_CANNTANSWERS.time) + ')<br><b>รายละเอียด:</b> <code>' + escHtml(LAST_LINE_CANNTANSWERS.detail) + '</code><br><b>ส่งแจ้งตอบไม่ได้สะสม:</b> ' + (STATS.lineCanntAnswersSent || 0) + ' ครั้ง</div>'
     + '<div class="box"><b>ดึงเม้นใต้โพสต์ (Feed):</b><br><b>ตอบใต้เม้น (4 ก้อน):</b> ' + (COMMENT_AUTO_REPLY ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + ' &nbsp;|&nbsp; <b>ดึงเข้าแชท (Inbox):</b> ' + (COMMENT_PRIVATE_REPLY ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + ' &nbsp;|&nbsp; <b>ซ่อนเม้นทั้งหมด:</b> ' + (COMMENT_AUTO_HIDE ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + '<br><b>ซ่อนเม้นแง่ลบอัตโนมัติ:</b> ' + (COMMENT_HIDE_NEGATIVE ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + ' &nbsp;|&nbsp; <b>ซ่อน+Copy ที่อยู่เข้าแชท:</b> ' + (COMMENT_HIDE_ADDRESS ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + '<br><b>สัญญาณ feed ล่าสุด:</b> <code>' + escHtml(LAST_FEED_RAW.detail) + '</code> (' + escHtml(LAST_FEED_RAW.time) + ')<br><b>เม้นล่าสุด:</b> ' + escHtml(LAST_COMMENT.fromName) + ': ' + escHtml(LAST_COMMENT.text) + ' (' + escHtml(LAST_COMMENT.time) + ')<br><b>ผลดึงเข้าแชท:</b> ' + escHtml(LAST_COMMENT.inboxStatus) + '<br><b>ผลตอบใต้เม้น:</b> ' + escHtml(LAST_COMMENT.replyStatus) + '<br><b>สะสม:</b> ตอบใต้เม้น ' + (STATS.commentReplied || 0) + ' ครั้ง | ดึงเข้าแชท ' + (STATS.commentPrivateSent || 0) + ' ครั้ง | ซ่อนเม้น ' + (STATS.commentHidden || 0) + ' ครั้ง | Copy ที่อยู่ ' + (STATS.commentAddressCopied || 0) + ' ครั้ง</div>'
     + '<div class="box"><b>รอรวมแชทก่อนตอบ (Batching):</b><br><b>ทักแรก/ขอดูรูป:</b> ' + (CHAT_FIRST_DELAY_MS / 1000) + ' วินาที &nbsp;|&nbsp; <b>ระหว่างคุย:</b> ' + (CHAT_BATCH_DELAY_MS / 1000) + ' วินาที &nbsp;|&nbsp; <b>คิวรอตอบตอนนี้:</b> ' + chatBatchTimers.size + ' แชท</div>'
     + '<div class="box"><b>ปิด/เปิดบอท (stop / on) &amp; อ่านไม่ตอบ 10 นาที:</b><br><b>คำสั่งปิด/เปิดล่าสุด:</b> ' + escHtml(LAST_CONTROL.action) + ' (ลูกค้า: <code>' + escHtml(LAST_CONTROL.customerId) + '</code> | ' + escHtml(LAST_CONTROL.time) + ')<br><b>คิวรอนับ 10 นาทีตอนนี้:</b> ' + readFollowupTimers.size + ' แชท<br><b>ส่งรีวิวซ้ำล่าสุด:</b> ' + escHtml(LAST_FOLLOWUP.status) + ' (ลูกค้า: <code>' + escHtml(LAST_FOLLOWUP.customerId) + '</code> | ' + escHtml(LAST_FOLLOWUP.time) + ')<br><b>ส่งรีวิวซ้ำสะสม:</b> ' + (STATS.followupSent || 0) + ' ครั้ง</div>'
     + '<div class="box"><b>Meta CAPI (ส่งยอดซื้อเข้าแอด):</b><br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_CAPI.status) + '<br><b>ยอดล่าสุด:</b> ' + escHtml(LAST_CAPI.value) + ' บาท<br><b>เวลา:</b> ' + escHtml(LAST_CAPI.time) + '<br><b>รายละเอียด:</b> <code>' + escHtml(LAST_CAPI.detail) + '</code><br><b>ส่งยอดซื้อสะสม:</b> ' + (STATS.capiSent || 0) + ' ออเดอร์</div>'
-    + '<div class="box"><b>Env check (โชว์แค่มี/ไม่มี ไม่โชว์ค่า):</b><br>PAGE_ACCESS_TOKEN: ' + (PAGE_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>COMMENT_ACCESS_TOKEN: ' + (process.env.COMMENT_ACCESS_TOKEN ? '<span class="ok">✅ มี (แยกจากแชทแล้ว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (ใช้ตัวเดียวกับ PAGE_ACCESS_TOKEN)</span>') + '<br>VERIFY_TOKEN: ' + (VERIFY_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>UPSTASH_REDIS_REST_URL: ' + (process.env.UPSTASH_REDIS_REST_URL ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>UPSTASH_REDIS_REST_TOKEN: ' + (process.env.UPSTASH_REDIS_REST_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>GEMINI_API_KEY: ' + (GEMINI_API_KEY ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>LINE_CHANNEL_ACCESS_TOKEN: ' + (LINE_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_GROUP_ID: ' + (activeLineGroup ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>') + '<br>LINE_SLIP_CHANNEL_ACCESS_TOKEN: ' + (LINE_SLIP_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_SLIP_GROUP_ID: ' + (activeLineSlipGroup ? '<span class="ok">✅ มี</span>' : (LINE_SLIP_GROUP_ID ? '<span class="bad">❌ รูปแบบไม่ถูกต้อง (ต้องขึ้นต้นด้วย C ยาว 33 ตัว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>')) + '<br>LINE_TRACKING_CHANNEL_ACCESS_TOKEN: ' + (LINE_TRACKING_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_TRACKING_GROUP_ID: ' + (activeLineTrackingGroup ? '<span class="ok">✅ มี</span>' : (LINE_TRACKING_GROUP_ID ? '<span class="bad">❌ รูปแบบไม่ถูกต้อง (ต้องขึ้นต้นด้วย C ยาว 33 ตัว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>')) + '<br>META_DATASET_ID: ' + (META_DATASET_ID ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>META_TEST_EVENT_CODE: ' + (META_TEST_EVENT_CODE ? '<span class="ok">✅ เปิดโหมดเทสต์อยู่</span>' : '<span>ปิด (โหมดใช้งานจริง)</span>') + '</div>'
+    + '<div class="box"><b>Env check (โชว์แค่มี/ไม่มี ไม่โชว์ค่า):</b><br>PAGE_ACCESS_TOKEN: ' + (PAGE_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>COMMENT_ACCESS_TOKEN: ' + (process.env.COMMENT_ACCESS_TOKEN ? '<span class="ok">✅ มี (แยกจากแชทแล้ว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (ใช้ตัวเดียวกับ PAGE_ACCESS_TOKEN)</span>') + '<br>VERIFY_TOKEN: ' + (VERIFY_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>UPSTASH_REDIS_REST_URL: ' + (process.env.UPSTASH_REDIS_REST_URL ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>UPSTASH_REDIS_REST_TOKEN: ' + (process.env.UPSTASH_REDIS_REST_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>GEMINI_API_KEY: ' + (GEMINI_API_KEY ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>LINE_CHANNEL_ACCESS_TOKEN: ' + (LINE_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_GROUP_ID: ' + (activeLineGroup ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>') + '<br>LINE_SLIP_CHANNEL_ACCESS_TOKEN: ' + (LINE_SLIP_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_SLIP_GROUP_ID: ' + (activeLineSlipGroup ? '<span class="ok">✅ มี</span>' : (LINE_SLIP_GROUP_ID ? '<span class="bad">❌ รูปแบบไม่ถูกต้อง (ต้องขึ้นต้นด้วย C ยาว 33 ตัว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>')) + '<br>LINE_TRACKING_CHANNEL_ACCESS_TOKEN: ' + (LINE_TRACKING_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_TRACKING_GROUP_ID: ' + (activeLineTrackingGroup ? '<span class="ok">✅ มี</span>' : (LINE_TRACKING_GROUP_ID ? '<span class="bad">❌ รูปแบบไม่ถูกต้อง (ต้องขึ้นต้นด้วย C ยาว 33 ตัว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>')) + '<br>LINE_CANNTANSWERS_CHANNEL_ACCESS_TOKEN: ' + (LINE_CANNTANSWERS_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_CANNTANSWERS_GROUP_ID: ' + (activeLineCanntAnswersGroup ? '<span class="ok">✅ มี</span>' : (LINE_CANNTANSWERS_GROUP_ID ? '<span class="bad">❌ รูปแบบไม่ถูกต้อง (ต้องขึ้นต้นด้วย C ยาว 33 ตัว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>')) + '<br>META_DATASET_ID: ' + (META_DATASET_ID ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>META_TEST_EVENT_CODE: ' + (META_TEST_EVENT_CODE ? '<span class="ok">✅ เปิดโหมดเทสต์อยู่</span>' : '<span>ปิด (โหมดใช้งานจริง)</span>') + '</div>'
     + '<div class="box">เช็คแบบ JSON: <a href="/check">/check</a> &nbsp;|&nbsp; <a href="/health">/health</a> &nbsp;|&nbsp; <a href="/status">/status</a><br>ถ้า Page ID / Sender ID ขึ้นตรงนี้ แปลว่า webhook เข้าถึงบอทแล้ว</div>'
     + '<p><button onclick="location.reload()">🔄 รีเฟรช</button></p></body></html>';
   res.send(html);
@@ -2813,7 +2982,8 @@ app.get('/check', function(req,res){
   const activeLineGroup = sanitizeLineTargetId(LINE_GROUP_ID) || sanitizeLineTargetId(AUTO_LINE_GROUP_ID) || null;
   const activeLineSlipGroup = sanitizeLineTargetId(LINE_SLIP_GROUP_ID) || sanitizeLineTargetId(AUTO_LINE_SLIP_GROUP_ID) || null;
   const activeLineTrackingGroup = sanitizeLineTargetId(LINE_TRACKING_GROUP_ID) || sanitizeLineTargetId(AUTO_LINE_TRACKING_GROUP_ID) || null;
-  res.json({ ok: true, status: 'Bot is running', startedAt: STARTED_AT, uptimeMinutes: Math.floor((Date.now() - STARTED_MS) / 60000), baseUrl: BASE_URL, lastPageId: LAST_EVENT.pageId || null, lastSenderId: LAST_EVENT.senderId || null, lastText: LAST_EVENT.text, lastTime: LAST_EVENT.time, totalMessages: LAST_EVENT.count, lastImage: LAST_IMAGE, capiSentTotal: STATS.capiSent || 0, lastCapi: LAST_CAPI, lineSentTotal: STATS.lineSent || 0, activeLineGroupId: activeLineGroup, lastLine: LAST_LINE, lineSlipSentTotal: STATS.lineSlipSent || 0, activeLineSlipGroupId: activeLineSlipGroup, lastLineSlip: LAST_LINE_SLIP, lineTrackingSentTotal: STATS.lineTrackingSent || 0, activeLineTrackingGroupId: activeLineTrackingGroup, lastLineTracking: LAST_LINE_TRACKING, commentRepliedTotal: STATS.commentReplied || 0, commentPrivateSentTotal: STATS.commentPrivateSent || 0, commentHiddenTotal: STATS.commentHidden || 0, commentAddressCopiedTotal: STATS.commentAddressCopied || 0, lastFeedRaw: LAST_FEED_RAW, lastComment: LAST_COMMENT, followupSentTotal: STATS.followupSent || 0, pendingReadFollowups: readFollowupTimers.size, lastControl: LAST_CONTROL, lastFollowup: LAST_FOLLOWUP, env: { hasPageAccessToken: !!PAGE_ACCESS_TOKEN, hasCommentAccessToken: !!process.env.COMMENT_ACCESS_TOKEN, commentReplyDelayMs: COMMENT_REPLY_DELAY_MS, commentTagMention: COMMENT_TAG_MENTION, chatFirstDelayMs: CHAT_FIRST_DELAY_MS, chatBatchDelayMs: CHAT_BATCH_DELAY_MS, pendingChatBatches: chatBatchTimers.size, imageCacheDays: Math.round(IMAGE_CACHE_SECONDS / 86400), imageOrderCount: IMAGE_ORDER.length, hasVerifyToken: !!VERIFY_TOKEN, hasUpstashUrl: !!process.env.UPSTASH_REDIS_REST_URL, hasUpstashToken: !!process.env.UPSTASH_REDIS_REST_TOKEN, hasGeminiKey: !!GEMINI_API_KEY, hasLineToken: !!LINE_CHANNEL_ACCESS_TOKEN, hasLineGroupId: !!activeLineGroup, hasLineSlipToken: !!LINE_SLIP_CHANNEL_ACCESS_TOKEN, hasLineSlipGroupId: !!activeLineSlipGroup, hasLineTrackingToken: !!LINE_TRACKING_CHANNEL_ACCESS_TOKEN, hasLineTrackingGroupId: !!activeLineTrackingGroup, lineTrackingPageName: LINE_TRACKING_PAGE_NAME, hasMetaDatasetId: !!META_DATASET_ID, hasMetaCapiToken: !!META_CAPI_TOKEN, hasMetaTestEventCode: !!META_TEST_EVENT_CODE, commentAutoReply: COMMENT_AUTO_REPLY, commentPrivateReply: COMMENT_PRIVATE_REPLY, commentAutoHide: COMMENT_AUTO_HIDE, commentHideNegative: COMMENT_HIDE_NEGATIVE, commentAiModeration: COMMENT_AI_MODERATION, commentHideAddress: COMMENT_HIDE_ADDRESS, commentAddressPublicReply: COMMENT_ADDRESS_PUBLIC_REPLY } });
+  const activeLineCanntAnswersGroup = sanitizeLineTargetId(LINE_CANNTANSWERS_GROUP_ID) || sanitizeLineTargetId(AUTO_LINE_CANNTANSWERS_GROUP_ID) || null;
+  res.json({ ok: true, status: 'Bot is running', startedAt: STARTED_AT, uptimeMinutes: Math.floor((Date.now() - STARTED_MS) / 60000), baseUrl: BASE_URL, lastPageId: LAST_EVENT.pageId || null, lastSenderId: LAST_EVENT.senderId || null, lastText: LAST_EVENT.text, lastTime: LAST_EVENT.time, totalMessages: LAST_EVENT.count, lastImage: LAST_IMAGE, capiSentTotal: STATS.capiSent || 0, lastCapi: LAST_CAPI, lineSentTotal: STATS.lineSent || 0, activeLineGroupId: activeLineGroup, lastLine: LAST_LINE, lineSlipSentTotal: STATS.lineSlipSent || 0, activeLineSlipGroupId: activeLineSlipGroup, lastLineSlip: LAST_LINE_SLIP, lineTrackingSentTotal: STATS.lineTrackingSent || 0, activeLineTrackingGroupId: activeLineTrackingGroup, lastLineTracking: LAST_LINE_TRACKING, lineCanntAnswersSentTotal: STATS.lineCanntAnswersSent || 0, activeLineCanntAnswersGroupId: activeLineCanntAnswersGroup, lastLineCanntAnswers: LAST_LINE_CANNTANSWERS, commentRepliedTotal: STATS.commentReplied || 0, commentPrivateSentTotal: STATS.commentPrivateSent || 0, commentHiddenTotal: STATS.commentHidden || 0, commentAddressCopiedTotal: STATS.commentAddressCopied || 0, lastFeedRaw: LAST_FEED_RAW, lastComment: LAST_COMMENT, followupSentTotal: STATS.followupSent || 0, pendingReadFollowups: readFollowupTimers.size, lastControl: LAST_CONTROL, lastFollowup: LAST_FOLLOWUP, env: { hasPageAccessToken: !!PAGE_ACCESS_TOKEN, hasCommentAccessToken: !!process.env.COMMENT_ACCESS_TOKEN, commentReplyDelayMs: COMMENT_REPLY_DELAY_MS, commentTagMention: COMMENT_TAG_MENTION, chatFirstDelayMs: CHAT_FIRST_DELAY_MS, chatBatchDelayMs: CHAT_BATCH_DELAY_MS, pendingChatBatches: chatBatchTimers.size, imageCacheDays: Math.round(IMAGE_CACHE_SECONDS / 86400), imageOrderCount: IMAGE_ORDER.length, hasVerifyToken: !!VERIFY_TOKEN, hasUpstashUrl: !!process.env.UPSTASH_REDIS_REST_URL, hasUpstashToken: !!process.env.UPSTASH_REDIS_REST_TOKEN, hasGeminiKey: !!GEMINI_API_KEY, hasLineToken: !!LINE_CHANNEL_ACCESS_TOKEN, hasLineGroupId: !!activeLineGroup, hasLineSlipToken: !!LINE_SLIP_CHANNEL_ACCESS_TOKEN, hasLineSlipGroupId: !!activeLineSlipGroup, hasLineTrackingToken: !!LINE_TRACKING_CHANNEL_ACCESS_TOKEN, hasLineTrackingGroupId: !!activeLineTrackingGroup, lineTrackingPageName: LINE_TRACKING_PAGE_NAME, hasLineCanntAnswersToken: !!LINE_CANNTANSWERS_CHANNEL_ACCESS_TOKEN, hasLineCanntAnswersGroupId: !!activeLineCanntAnswersGroup, welcomeImageBatchSize: WELCOME_IMAGE_BATCH_SIZE, hasMetaDatasetId: !!META_DATASET_ID, hasMetaCapiToken: !!META_CAPI_TOKEN, hasMetaTestEventCode: !!META_TEST_EVENT_CODE, commentAutoReply: COMMENT_AUTO_REPLY, commentPrivateReply: COMMENT_PRIVATE_REPLY, commentAutoHide: COMMENT_AUTO_HIDE, commentHideNegative: COMMENT_HIDE_NEGATIVE, commentAiModeration: COMMENT_AI_MODERATION, commentHideAddress: COMMENT_HIDE_ADDRESS, commentAddressPublicReply: COMMENT_ADDRESS_PUBLIC_REPLY } });
 });
 app.get('/health', function(req,res){ res.json({ ok: true, uptimeMinutes: Math.floor((Date.now() - STARTED_MS) / 60000) }); });
 app.get('/status', function(req,res){
@@ -2893,6 +3063,32 @@ app.post('/line-tracking-webhook', async function(req,res){
     }
   } catch(e){ console.log('line-tracking-webhook error', e.message); }
 });
+async function handleLineCanntAnswersWebhook(req, res){
+  res.status(200).send('OK');
+  try{
+    const events = (req.body && req.body.events) || [];
+    console.log('[LINE-CANNTANSWERS-WEBHOOK] received events=' + events.length);
+    for(const ev of events){
+      const src = (ev && ev.source) || {};
+      const gid = src.groupId || src.roomId || '';
+      console.log('[LINE-CANNTANSWERS-WEBHOOK] type=' + (ev && ev.type || '-') + ' sourceType=' + (src.type || '-') + ' gid=' + (gid || '-'));
+      if(gid){
+        await saveLineCanntAnswersGroupId(gid);
+        const nowStr = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' });
+        LAST_LINE_CANNTANSWERS = {
+          time: nowStr,
+          status: 'ตรวจพบกลุ่ม LINE แจ้งตอบไม่ได้แล้ว ✅ (พร้อมส่งแจ้งเตือน)',
+          groupId: sanitizeLineTargetId(LINE_CANNTANSWERS_GROUP_ID) || gid,
+          detail: 'event=' + (ev.type || 'unknown')
+        };
+      }
+    }
+  } catch(e){ console.log('line-canntanswers-webhook error', e.message); }
+}
+app.get('/line-canntanswers-webhook', function(req,res){ res.status(200).send('LINE_CANNTANSWERS_WEBHOOK_OK'); });
+app.post('/line-canntanswers-webhook', handleLineCanntAnswersWebhook);
+app.get('/line-cantanswer-webhook', function(req,res){ res.status(200).send('LINE_CANNTANSWERS_WEBHOOK_OK'); });
+app.post('/line-cantanswer-webhook', handleLineCanntAnswersWebhook);
 app.head('/slip-img/:id', function(req,res){
   const item = TEMP_SLIP_CACHE.get(String(req.params.id || ''));
   if(!item || !item.buf) return res.sendStatus(404);
@@ -4730,10 +4926,33 @@ async function processChatBatch(senderId, items){
   }
 
   // =========================================================================
-  // 12) Fallback ส่งให้ Gemini AI ตอบ (และแยกเป็นหลายก้อนถ้ามี ||)
+  // 12) Fallback ส่งให้ Gemini AI ตอบ (หากตอบไม่ได้ -> ส่งแจ้งกลุ่ม LINE ทันที)
   // =========================================================================
-  const aiReply = await askAI(userText, history);
-  const aiParts = String(aiReply || '').split('||').map(function(p){ return p.trim(); }).filter(Boolean);
+  const holdingAdminReply = 'สักครู่นะจ้ะคุณพี่ เดี๋ยวแอดมินรีบเข้ามาดูและตอบให้เลยค่า😘';
+  if(isNeedsAdminDirect(userText)){
+    console.log('[CANT-ANSWER-DIRECT] sender=' + senderId + ' text=' + userText.slice(0, 100).replace(/\n/g, ' '));
+    clearReadFollowup(senderId);
+    await sendCanntAnswersToLineGroup(senderId, order, userText, pageId);
+    history.push({ role: 'user', text: userText }, { role: 'model', text: '[AIตอบไม่ได้] ' + holdingAdminReply });
+    await saveState(senderId, state);
+    await sendText(senderId, holdingAdminReply);
+    return;
+  }
+  const aiRes = await askAI(userText, history);
+  const aiRaw = (aiRes && aiRes.text) ? String(aiRes.text) : '';
+  const cantAnswer = !aiRes || !aiRes.ok || isAiCantAnswerReply(aiRaw);
+  if(cantAnswer){
+    console.log('[CANT-ANSWER-AI] sender=' + senderId + ' raw=' + aiRaw.slice(0, 80).replace(/\n/g, ' ') + ' q=' + userText.slice(0, 100).replace(/\n/g, ' '));
+    clearReadFollowup(senderId);
+    await sendCanntAnswersToLineGroup(senderId, order, userText, pageId);
+    const cleanedAi = aiRaw.replace(/\[CANT_ANSWER\]/gi, '').trim();
+    const replyToCustomer = (!aiRes || !aiRes.ok || !cleanedAi || aiRaw.toUpperCase().includes('[CANT_ANSWER]')) ? holdingAdminReply : cleanedAi;
+    history.push({ role: 'user', text: userText }, { role: 'model', text: '[AIตอบไม่ได้] ' + replyToCustomer });
+    await saveState(senderId, state);
+    await sendText(senderId, replyToCustomer);
+    return;
+  }
+  const aiParts = aiRaw.split('||').map(function(p){ return p.trim(); }).filter(Boolean);
   history.push({ role: 'user', text: userText }, { role: 'model', text: aiParts.join(' / ') });
   await saveState(senderId, state);
   for(let k = 0; k < aiParts.length; k++){
@@ -4743,7 +4962,7 @@ async function processChatBatch(senderId, items){
 }
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, '0.0.0.0', function(){ console.log('Running on ' + PORT + ' BASE_URL=' + BASE_URL + ' hasToken=' + (!!PAGE_ACCESS_TOKEN) + ' hasCommentToken=' + (!!process.env.COMMENT_ACCESS_TOKEN) + ' hasGemini=' + (!!GEMINI_API_KEY) + ' hasDataset=' + (!!META_DATASET_ID) + ' hasLine=' + (!!LINE_CHANNEL_ACCESS_TOKEN) + ' hasLineSlip=' + (!!LINE_SLIP_CHANNEL_ACCESS_TOKEN) + ' hasLineTracking=' + (!!LINE_TRACKING_CHANNEL_ACCESS_TOKEN)); console.log('Web check: ' + BASE_URL + '/  | JSON: ' + BASE_URL + '/check  | Status: ' + BASE_URL + '/status'); });
+app.listen(PORT, '0.0.0.0', function(){ console.log('Running on ' + PORT + ' BASE_URL=' + BASE_URL + ' hasToken=' + (!!PAGE_ACCESS_TOKEN) + ' hasCommentToken=' + (!!process.env.COMMENT_ACCESS_TOKEN) + ' hasGemini=' + (!!GEMINI_API_KEY) + ' hasDataset=' + (!!META_DATASET_ID) + ' hasLine=' + (!!LINE_CHANNEL_ACCESS_TOKEN) + ' hasLineSlip=' + (!!LINE_SLIP_CHANNEL_ACCESS_TOKEN) + ' hasLineTracking=' + (!!LINE_TRACKING_CHANNEL_ACCESS_TOKEN) + ' hasLineCanntAnswers=' + (!!LINE_CANNTANSWERS_CHANNEL_ACCESS_TOKEN)); console.log('Web check: ' + BASE_URL + '/  | JSON: ' + BASE_URL + '/check  | Status: ' + BASE_URL + '/status'); });
 
 // ===== เพิ่มจากตัว 494 (ไม่ลบของเก่าใน 690) =====
 function displayCode(code){
