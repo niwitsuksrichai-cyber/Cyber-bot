@@ -61,7 +61,8 @@ const ADDRESS_IMAGE_REASK_REPLY = 'รบกวนพิมพ์ที่อย
 const TRACKING_STAGES = ['await_tracking_phone','await_tracking_followup','await_courier_call_reply','await_tracking_phone_confirm','await_tracking_new_phone','await_tracking_new_phone_confirm','tracking_done','await_claim_evidence','await_admin_reply'];
 const READ_FOLLOWUP_MS = 10 * 60 * 1000;
 const IMAGE_CACHE_SECONDS = 180 * 24 * 60 * 60;
-const CHAT_FIRST_DELAY_MS = Math.max(0, Number(process.env.CHAT_FIRST_DELAY_MS) || 5000);
+const CHAT_FIRST_DELAY_MS = (process.env.CHAT_FIRST_DELAY_MS !== undefined && process.env.CHAT_FIRST_DELAY_MS !== '') ? Math.max(0, Number(process.env.CHAT_FIRST_DELAY_MS) || 0) : 0;
+const CHAT_SLIP_DELAY_MS = (process.env.CHAT_SLIP_DELAY_MS !== undefined && process.env.CHAT_SLIP_DELAY_MS !== '') ? Math.max(0, Number(process.env.CHAT_SLIP_DELAY_MS) || 0) : 5000;
 const CHAT_BATCH_DELAY_MS = Math.max(1000, Number(process.env.CHAT_BATCH_DELAY_MS) || 30000);
 const STATS_FLUSH_MS = Math.max(10000, Number(process.env.STATS_FLUSH_MS) || 60000);
 const STATE_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -3423,7 +3424,7 @@ app.get('/', function(req,res){
     + '<div class="box"><b>แจ้งตามของเข้ากลุ่ม LINE (บี้ ตามของ):</b><br><b>LINE Tracking Webhook URL:</b> <code>' + escHtml(BASE_URL + '/line-tracking-webhook') + '</code><br><b>Tracking Group ID ที่ใช้งานอยู่:</b> <code>' + escHtml(activeLineTrackingGroup || 'ยังไม่มี (เชิญบอท บี้ ตามของ เข้ากลุ่มแล้วพิมพ์ทัก 1 ครั้ง หรือใส่ LINE_TRACKING_GROUP_ID)') + '</code><br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_LINE_TRACKING.status) + ' (' + escHtml(LAST_LINE_TRACKING.time) + ')<br><b>รายละเอียด:</b> <code>' + escHtml(LAST_LINE_TRACKING.detail) + '</code><br><b>ส่งแจ้งตามของสะสม:</b> ' + (STATS.lineTrackingSent || 0) + ' ครั้ง</div>'
     + '<div class="box"><b>แจ้งคำถามที่ AI ตอบไม่ได้เข้ากลุ่ม LINE:</b><br><b>LINE CanntAnswers Webhook URL:</b> <code>' + escHtml(BASE_URL + '/line-canntanswers-webhook') + '</code><br><b>CanntAnswers Group ID ที่ใช้งานอยู่:</b> <code>' + escHtml(activeLineCanntAnswersGroup || 'ยังไม่มี (เชิญบอทเข้ากลุ่มแล้วพิมพ์ทัก 1 ครั้ง หรือใส่ LINE_CANNTANSWERS_GROUP_ID)') + '</code><br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_LINE_CANNTANSWERS.status) + ' (' + escHtml(LAST_LINE_CANNTANSWERS.time) + ')<br><b>รายละเอียด:</b> <code>' + escHtml(LAST_LINE_CANNTANSWERS.detail) + '</code><br><b>ส่งแจ้งตอบไม่ได้สะสม:</b> ' + (STATS.lineCanntAnswersSent || 0) + ' ครั้ง</div>'
     + '<div class="box"><b>ดึงเม้นใต้โพสต์ (Feed):</b><br><b>ตอบใต้เม้น (4 ก้อน):</b> ' + (COMMENT_AUTO_REPLY ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + ' &nbsp;|&nbsp; <b>ดึงเข้าแชท (Inbox):</b> ' + (COMMENT_PRIVATE_REPLY ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + ' &nbsp;|&nbsp; <b>ซ่อนเม้นทั้งหมด:</b> ' + (COMMENT_AUTO_HIDE ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + '<br><b>ซ่อนเม้นแง่ลบอัตโนมัติ:</b> ' + (COMMENT_HIDE_NEGATIVE ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + ' &nbsp;|&nbsp; <b>ซ่อน+Copy ที่อยู่เข้าแชท:</b> ' + (COMMENT_HIDE_ADDRESS ? '<span class="ok">✅ เปิด</span>' : '<span>ปิด</span>') + '<br><b>สัญญาณ feed ล่าสุด:</b> <code>' + escHtml(LAST_FEED_RAW.detail) + '</code> (' + escHtml(LAST_FEED_RAW.time) + ')<br><b>เม้นล่าสุด:</b> ' + escHtml(LAST_COMMENT.fromName) + ': ' + escHtml(LAST_COMMENT.text) + ' (' + escHtml(LAST_COMMENT.time) + ')<br><b>ผลดึงเข้าแชท:</b> ' + escHtml(LAST_COMMENT.inboxStatus) + '<br><b>ผลตอบใต้เม้น:</b> ' + escHtml(LAST_COMMENT.replyStatus) + '<br><b>สะสม:</b> ตอบใต้เม้น ' + (STATS.commentReplied || 0) + ' ครั้ง | ดึงเข้าแชท ' + (STATS.commentPrivateSent || 0) + ' ครั้ง | ซ่อนเม้น ' + (STATS.commentHidden || 0) + ' ครั้ง | Copy ที่อยู่ ' + (STATS.commentAddressCopied || 0) + ' ครั้ง</div>'
-    + '<div class="box"><b>รอรวมแชทก่อนตอบ (Batching):</b><br><b>ทักแรก/ขอดูรูป:</b> ' + (CHAT_FIRST_DELAY_MS / 1000) + ' วินาที &nbsp;|&nbsp; <b>ระหว่างคุย:</b> ' + (CHAT_BATCH_DELAY_MS / 1000) + ' วินาที &nbsp;|&nbsp; <b>คิวรอตอบตอนนี้:</b> ' + chatBatchTimers.size + ' แชท</div>'
+    + '<div class="box"><b>รอรวมแชทก่อนตอบ (Batching):</b><br><b>ทักแรก/ขอดูรูป:</b> ' + (CHAT_FIRST_DELAY_MS === 0 ? '0 วินาที (ตอบทันที)' : ((CHAT_FIRST_DELAY_MS / 1000) + ' วินาที')) + ' &nbsp;|&nbsp; <b>สลิป:</b> ' + (CHAT_SLIP_DELAY_MS / 1000) + ' วินาที &nbsp;|&nbsp; <b>ระหว่างคุย:</b> ' + (CHAT_BATCH_DELAY_MS / 1000) + ' วินาที &nbsp;|&nbsp; <b>คิวรอตอบตอนนี้:</b> ' + chatBatchTimers.size + ' แชท</div>'
     + '<div class="box"><b>ปิด/เปิดบอท (stop / on) &amp; อ่านไม่ตอบ 10 นาที:</b><br><b>คำสั่งปิด/เปิดล่าสุด:</b> ' + escHtml(LAST_CONTROL.action) + ' (ลูกค้า: <code>' + escHtml(LAST_CONTROL.customerId) + '</code> | ' + escHtml(LAST_CONTROL.time) + ')<br><b>คิวรอนับ 10 นาทีตอนนี้:</b> ' + readFollowupTimers.size + ' แชท<br><b>ส่งรีวิวซ้ำล่าสุด:</b> ' + escHtml(LAST_FOLLOWUP.status) + ' (ลูกค้า: <code>' + escHtml(LAST_FOLLOWUP.customerId) + '</code> | ' + escHtml(LAST_FOLLOWUP.time) + ')<br><b>ส่งรีวิวซ้ำสะสม:</b> ' + (STATS.followupSent || 0) + ' ครั้ง</div>'
     + '<div class="box"><b>Meta CAPI (ส่งยอดซื้อเข้าแอด):</b><br><b>สถานะล่าสุด:</b> ' + escHtml(LAST_CAPI.status) + '<br><b>ยอดล่าสุด:</b> ' + escHtml(LAST_CAPI.value) + ' บาท<br><b>เวลา:</b> ' + escHtml(LAST_CAPI.time) + '<br><b>รายละเอียด:</b> <code>' + escHtml(LAST_CAPI.detail) + '</code><br><b>ส่งยอดซื้อสะสม:</b> ' + (STATS.capiSent || 0) + ' ออเดอร์</div>'
     + '<div class="box"><b>Env check (โชว์แค่มี/ไม่มี ไม่โชว์ค่า):</b><br>PAGE_ACCESS_TOKEN: ' + (PAGE_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>COMMENT_ACCESS_TOKEN: ' + (process.env.COMMENT_ACCESS_TOKEN ? '<span class="ok">✅ มี (แยกจากแชทแล้ว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (ใช้ตัวเดียวกับ PAGE_ACCESS_TOKEN)</span>') + '<br>VERIFY_TOKEN: ' + (VERIFY_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>UPSTASH_REDIS_REST_URL: ' + (process.env.UPSTASH_REDIS_REST_URL ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>UPSTASH_REDIS_REST_TOKEN: ' + (process.env.UPSTASH_REDIS_REST_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>GEMINI_API_KEY: ' + (GEMINI_API_KEY ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ไม่มี</span>') + '<br>LINE_CHANNEL_ACCESS_TOKEN: ' + (LINE_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_GROUP_ID: ' + (activeLineGroup ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>') + '<br>LINE_SLIP_CHANNEL_ACCESS_TOKEN: ' + (LINE_SLIP_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_SLIP_GROUP_ID: ' + (activeLineSlipGroup ? '<span class="ok">✅ มี</span>' : (LINE_SLIP_GROUP_ID ? '<span class="bad">❌ รูปแบบไม่ถูกต้อง (ต้องขึ้นต้นด้วย C ยาว 33 ตัว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>')) + '<br>LINE_TRACKING_CHANNEL_ACCESS_TOKEN: ' + (LINE_TRACKING_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_TRACKING_GROUP_ID: ' + (activeLineTrackingGroup ? '<span class="ok">✅ มี</span>' : (LINE_TRACKING_GROUP_ID ? '<span class="bad">❌ รูปแบบไม่ถูกต้อง (ต้องขึ้นต้นด้วย C ยาว 33 ตัว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>')) + '<br>LINE_CANNTANSWERS_CHANNEL_ACCESS_TOKEN: ' + (LINE_CANNTANSWERS_CHANNEL_ACCESS_TOKEN ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>LINE_CANNTANSWERS_GROUP_ID: ' + (activeLineCanntAnswersGroup ? '<span class="ok">✅ มี</span>' : (LINE_CANNTANSWERS_GROUP_ID ? '<span class="bad">❌ รูปแบบไม่ถูกต้อง (ต้องขึ้นต้นด้วย C ยาว 33 ตัว)</span>' : '<span class="bad">❌ ยังไม่ได้ใส่ (หรือรอรับอัตโนมัติจากกลุ่ม)</span>')) + '<br>META_DATASET_ID: ' + (META_DATASET_ID ? '<span class="ok">✅ มี</span>' : '<span class="bad">❌ ยังไม่ได้ใส่</span>') + '<br>META_TEST_EVENT_CODE: ' + (META_TEST_EVENT_CODE ? '<span class="ok">✅ เปิดโหมดเทสต์อยู่</span>' : '<span>ปิด (โหมดใช้งานจริง)</span>') + '</div>'
@@ -3856,17 +3857,18 @@ async function handleOneMessaging(messaging){
       return;
     }
 
-    // คำนวณเวลารอ: ทักแรก/ขอดูรูป หรือส่งสลิป = 5 วินาที | ระหว่างคุย = 30 วินาที
+    // คำนวณเวลารอ: ข้อความทักเข้าครั้งแรก/ขอดูรูป = 0 วินาที (ตอบทันทีไม่ต้องรอ) | สลิป = 5 วินาที | ระหว่างคุย = 30 วินาที
     const existingBatch = chatBatchMem.get(senderId) || [];
+    const isFirstChatText = (!history || history.length === 0) && !chatBatchLock.has(senderId) && !hasSlipQueued && existingBatch.length === 1 && existingBatch[0].type === 'text';
     const onlyFastGreeting = !hasSlipQueued && existingBatch.length === 1 && existingBatch[0].type === 'text' && isPureGreetingForFastDelay(existingBatch[0].text, history);
-    const delayMs = (hasSlipQueued || onlyFastGreeting) ? CHAT_FIRST_DELAY_MS : CHAT_BATCH_DELAY_MS;
+    const delayMs = (isFirstChatText || onlyFastGreeting) ? CHAT_FIRST_DELAY_MS : (hasSlipQueued ? CHAT_SLIP_DELAY_MS : CHAT_BATCH_DELAY_MS);
 
     if(chatBatchTimers.has(senderId)){
       clearTimeout(chatBatchTimers.get(senderId));
     }
     // ไม่ต้องยิง saveState ลง Redis แค่ตอนรอรวมแชท (ประหยัดคำสั่ง Redis) — ใช้ chatBatchTimers ใน RAM เช็คแทน
 
-    console.log('[BATCH-SCHEDULE] Sender=' + senderId + ' items=' + existingBatch.length + ' waitMs=' + delayMs);
+    console.log('[BATCH-SCHEDULE] Sender=' + senderId + ' items=' + existingBatch.length + ' waitMs=' + delayMs + (isFirstChatText ? ' (first-msg-instant)' : ''));
     chatBatchTimers.set(senderId, setTimeout(function(){
       flushChatBatch(senderId);
     }, delayMs));
@@ -5656,7 +5658,7 @@ async function processChatBatch(senderId, items){
         if(BASE_URL){
           try{ await sendImage(senderId, BASE_URL + '/images/' + resolveLocalImageFile('krajom1')); await sleep(500); } catch(e){}
         }
-        const replyKrajomFirst = 'ได้เลยจ้า\n' + prodQ + ' รวม ' + order.qty + ' ชุด = ' + calc.total + '.-' + _freeTxtQ + '😘\n\nกระโจมอกมีหลายสีจ้า คุณพี่ระบุสีที่ต้องการได้เลย หรือให้ทางร้านคละสีสวยๆ\nรบกวนขอ\nชื่อ \nเบอร์โทรและเบอร์โทรสำรอง \nที่อยู่จร้า📬😘';
+        const replyKrajomFirst = 'ได้เลยจ้า\n' + prodQ + ' รวม ' + order.qty + ' ชุด = ' + calc.total + '.-' + _freeTxtQ + '😘\n\nรบกวนขอ\nชื่อ \nเบอร์โทรและเบอร์โทรสำรอง \nที่อยู่จร้า📬😘\n\nสินค้าส่งทันที ส่งถึงมือใน 3-4 วันจ้าา🚀🚀🚀';
         history.push({ role: 'user', text: userText }, { role: 'model', text: '[ทักแรกสั่งกระโจมอก - ส่งรูปกระโจมอก] ' + replyKrajomFirst });
         await saveState(senderId, state);
         return await sendText(senderId, replyKrajomFirst);
@@ -5666,8 +5668,8 @@ async function processChatBatch(senderId, items){
       await sendText(senderId, MSG2);
       await sleep(500);
       const replyFirstQty = order.qty >= 4
-        ? ('ได้เลยจ้า\n' + prodQ + ' รวม ' + order.qty + ' ชุด = ' + calc.total + '.-' + _freeTxtQ + '😘\n\nคุณพี่เลือกดูลายแล้วแจ้งรหัสหรือสีที่ชอบได้เลยนะจ้ะ (เช่น A01)\nหรือถ้าให้ทางร้านคละสีสวยๆ รบกวนขอ\nชื่อ \nเบอร์โทรและเบอร์โทรสำรอง \nที่อยู่จร้า📬😘\n\nสินค้าส่งทันที ส่งถึงมือใน 3-4 วันจ้าา🚀🚀🚀')
-        : (prodQ + ' รวม ' + order.qty + ' ชุด = ' + calc.total + '.-จ้า (4 ชุดขึ้นไปส่งฟรีจ้า✨)\n\nคุณพี่เลือกดูลายแล้วแจ้งรหัสหรือสีที่ชอบได้เลยนะจ้ะ (เช่น A01)\nและรบกวนขอ\nชื่อ \nเบอร์โทรและเบอร์โทรสำรอง \nที่อยู่จร้า📬😘\n\nสินค้าส่งทันที ส่งถึงมือใน 3-4 วันจ้าา🚀🚀🚀');
+        ? ('ได้เลยจ้า\n' + prodQ + ' รวม ' + order.qty + ' ชุด = ' + calc.total + '.-' + _freeTxtQ + '😘\n\nรบกวนขอ\nชื่อ \nเบอร์โทรและเบอร์โทรสำรอง \nที่อยู่จร้า📬😘\n\nสินค้าส่งทันที ส่งถึงมือใน 3-4 วันจ้าา🚀🚀🚀')
+        : (prodQ + ' รวม ' + order.qty + ' ชุด = ' + calc.total + '.-จ้า\n\nรบกวนขอ\nชื่อ \nเบอร์โทรและเบอร์โทรสำรอง \nที่อยู่จร้า📬😘\n\nสินค้าส่งทันที ส่งถึงมือใน 3-4 วันจ้าา🚀🚀🚀');
       history.push({ role: 'user', text: userText }, { role: 'model', text: '[ทักแรกสั่ง ' + order.qty + ' ชุด - ส่งรูปสินค้าทั้งหมด ' + IMAGE_ORDER.length + ' รูป] ' + replyFirstQty });
       await saveState(senderId, state);
       return await sendText(senderId, replyFirstQty);
