@@ -1091,7 +1091,14 @@ function isSameLengthQuestion(text){
 function isFabricQuestion(text){
   if(!text) return false;
   const s = normalizeText(text).toLowerCase();
-  const words = ['ผ้าอะไร','ทำมาจากผ้า','เนื้อผ้า','เนื้ผ้า','ผ้าแบบไหน','ผ้าปาเต๊ะ','ปาเต๊ะ','ร้อนไหม','ร้อนมั้ย','ร้อนมัย','หนาไหม','หนามั้ย','บางไหม','บางมั้ย','เห็นข้างใน','เห็นข้างไหน','ผ้าบาง','ผ้าหนา'];
+  const words = [
+    'ผ้าอะไร','ทำมาจากผ้า','เนื้อผ้า','เนื้ผ้า','ผ้าแบบไหน','ผ้าปาเต๊ะ','ปาเต๊ะ',
+    'ร้อนไหม','ร้อนมั้ย','ร้อนมัย','ร้อนหรือ','ร้อนรึ','ร้อนป่าว','ร้อนเปล่า','จนร้อน',
+    'หนาไหม','หนามั้ย','หนามัย','หนาหรือ','หนารึ','หนาป่าว','หนาเปล่า',
+    'บางไหม','บางมั้ย','บางมัย','บางหรือ','บางรึ','บางป่าว','บางเปล่า',
+    'เห็นข้างใน','เห็นข้างไหน','ทะลุไหม','ทะลุมั้ย','โป๊ไหม','โป๊มั้ย',
+    'ผ้าบาง','ผ้าหนา','ผ้าใส่สบาย','ใส่สบายไหม','ใส่สบายมั้ย'
+  ];
   return words.some(function(w){ return s.includes(w); });
 }
 function isReviewOrTruePicQuestion(text){
@@ -1099,7 +1106,13 @@ function isReviewOrTruePicQuestion(text){
   const s = normalizeText(text).toLowerCase();
   if(s.includes('ขอให้ของตรงปก') || s.includes('ขอให้ตรงปก')) return false; // ข้อ 10 แยกตอบสั้น
   if(isTrueToPicQuestion(text)) return true;
-  const extra = ['ตรงมัย','ตรงมั้ย','ตรงไหม','เหมือนรีวิว','เหมือนนีวิว','เหมือนรีวิวมั้ย','เหมือนรีวิวไหม','ตรงปกมั้ย','ตรงปกมัย'];
+  const extra = [
+    'ตรงมัย','ตรงมั้ย','ตรงไหม','เหมือนรีวิว','เหมือนนีวิว','เหมือนรีวิวมั้ย','เหมือนรีวิวไหม','ตรงปกมั้ย','ตรงปกมัย',
+    'ผ้าดีไหม','ผ้าดีมั้ย','ผ้าดีมัย','ผ้าดีป่าว','ผ้าดีหรือ','ผ้าดีรึ','ผ้าดีเปล่า',
+    'ผ้าโอเคไหม','ผ้าโอเคมั้ย','ผ้าสวยไหม','ผ้าสวยมั้ย','ผ้าสวยมัย',
+    'สีตกไหม','สีตกมั้ย','สีตกมัย','สีตกป่าว','สีตกหรือ','สีตกเปล่า',
+    'ผ้าลื่นไหม','ผ้าลื่นมั้ย','ผ้ามันไหม','ผ้ามันมั้ย','ซับน้ำไหม','ซับน้ำมั้ย','ผ้าซับน้ำ'
+  ];
   return extra.some(function(w){ return s.includes(w); });
 }
 function isShopLocationQuestion(text){
@@ -2174,7 +2187,7 @@ async function handleReadEvent(senderId, watermark){
   try{
     if(!senderId || !watermark) return;
     // ตัดจบทันทีใน RAM (0 คำสั่ง Redis) ถ้ากำลังรอรวมแชท 30 วิ หรือมีคิวนับ 10 นาทีอยู่แล้ว
-    if(chatBatchTimers.has(senderId) || readFollowupTimers.has(senderId)) return;
+    if(chatBatchTimers.has(senderId) || chatBatchLock.has(senderId) || readFollowupTimers.has(senderId)) return;
     const memUser = LAST_USER_MSG_AT.get(senderId) || 0;
     const memBot = LAST_BOT_REPLY_AT.get(senderId) || 0;
     if(memBot > 0 && (memUser > memBot || watermark < memBot - 5000)) return;
@@ -3732,6 +3745,25 @@ async function popChatBatchItems(senderId){
   chatBatchMem.delete(senderId);
   return memItems;
 }
+const PENDING_INTERRUPT_STAGES = [
+  'await_address',
+  'await_address_after_transfer',
+  'await_phone',
+  'await_address_detail',
+  'await_address_image_confirm',
+  'await_address_correction',
+  'await_payment',
+  'await_phone_confirm',
+  'await_phone_choose',
+  'await_transfer_slip',
+  'await_transfer_confirm',
+  'await_code_prefix',
+  'await_code_prefix_confirm',
+  'await_tracking_phone',
+  'await_tracking_phone_confirm',
+  'await_tracking_new_phone',
+  'await_tracking_new_phone_confirm'
+];
 function buildPendingStageFollowup(order){
   if(!order) return null;
   if(order.stage === 'await_phone'){
@@ -3740,7 +3772,25 @@ function buildPendingStageFollowup(order){
   if(order.stage === 'await_address_detail' && order.missingAddrFields && order.missingAddrFields.length){
     return formatMissingAddressReply(order.missingAddrFields);
   }
-  if(order.stage === 'await_address' || order.stage === 'await_address_after_transfer'){
+  if(order.stage === 'await_address'){
+    const hasItems = (order.qty && order.qty > 0) || (order.codes && order.codes.length) || (order.colors && order.colors.length) || (order.dressColors && order.dressColors.length) || (order.krajomQty && order.krajomQty > 0);
+    if(hasItems){
+      const qty = order.qty || ((order.codes ? order.codes.length : 0) + (order.colors ? order.colors.length : 0) + (order.dressColors ? order.dressColors.length : 0) + (order.krajomQty || 0));
+      const calc = calcOrderTotal(Object.assign({}, order, { qty: qty }));
+      const total = order.total || calc.total;
+      const prodLine = formatCodesByProduct(order.codes, order.colors, order);
+      const freeTxt = qty >= 4 ? 'ส่งฟรีจ้า' : 'จ้า';
+      return prodLine + ' รวม ' + qty + ' ชุด = ' + total + '.-' + freeTxt + '\n\nรบกวนขอ\nชื่อ \nเบอร์โทรและเบอร์โทรสำรอง \nที่อยู่จร้า📬😘\n\nสินค้าส่งทันที ส่งถึงมือใน 3-4 วันจ้าา🚀🚀🚀';
+    }
+    return 'รบกวนขอ\nชื่อ \nเบอร์โทรและเบอร์โทรสำรอง \nที่อยู่จร้า📬😘';
+  }
+  if(order.stage === 'await_address_after_transfer'){
+    const hasItems = (order.qty && order.qty > 0) || (order.codes && order.codes.length) || (order.colors && order.colors.length) || (order.dressColors && order.dressColors.length) || (order.krajomQty && order.krajomQty > 0);
+    if(hasItems){
+      const qtyPaid = order.qty || 1;
+      const prodPaid = formatCodesByProduct(order.codes, order.colors, order);
+      return prodPaid + ' รวม ' + qtyPaid + ' ชุด โอนแล้ว\n\nรบกวนขอ\nชื่อ \nเบอร์โทรและเบอร์โทรสำรอง \nที่อยู่จร้า📬😘';
+    }
     return 'รบกวนขอ\nชื่อ \nเบอร์โทรและเบอร์โทรสำรอง \nที่อยู่จร้า📬😘';
   }
   if(order.stage === 'await_address_image_confirm'){
@@ -3752,11 +3802,20 @@ function buildPendingStageFollowup(order){
   if(order.stage === 'await_phone_confirm' && order.phone){
     return formatPhone(order.phone) + '\n\n👆👆รบกวน ตรวจสอบเบอร์โทรอีก 1 รอบจ้า\n.\n.\nเบอร์โทรถูกต้องนะจ้ะ🥰';
   }
+  if(order.stage === 'await_phone_choose'){
+    return 'คุณพี่ใช้เบอร์ไหนนะจ้ะ';
+  }
   if(order.stage === 'await_payment'){
     return order.remote ? 'คุณพี่สะดวกไหมจ้ะ🥹🥹' : 'คุณพี่สะดวกปลายทางหรือโอนดีจ้ะ😘';
   }
   if(order.stage === 'await_transfer_slip' || order.stage === 'await_transfer_confirm'){
     return ASK_SLIP_REPLY;
+  }
+  if(order.stage === 'await_code_prefix'){
+    return ASK_PREFIX_REPLY;
+  }
+  if(order.stage === 'await_code_prefix_confirm' && order.pendingPrefix){
+    return order.pendingPrefix + ' ทุกรหัสถูกไหมจ้ะ';
   }
   if(order.stage === 'await_tracking_phone'){
     return 'รบกวนขอเบอร์โทรที่ใช้สั่งซื้อหน่อยจ้า เดี๋ยวทางร้านรีบเช็คพัสดุให้เลยค่า😘';
@@ -3771,6 +3830,9 @@ function buildPendingStageFollowup(order){
     return buildTrackingPhoneConfirmText(order.pendingNewTrackingPhone);
   }
   return null;
+}
+function normalizeForDedup(txt){
+  return String(txt || '').replace(/\s+/g, '').trim();
 }
 function isPureGreetingForFastDelay(text, history){
   if(!text) return false;
@@ -4319,10 +4381,19 @@ async function processChatBatch(senderId, items){
   // =========================================================================
   const bubbles = []; // { type: 'text'|'welcome'|'review'|'fabric_review'|'images', text?, files? }
   const sentTags = new Set();
+  const sentTextsInBatch = new Set();
+  let reviewImgsSentInBatch = false;
   function addTextBubble(tag, txt){
     if(tag && sentTags.has(tag)) return;
     if(tag) sentTags.add(tag);
     bubbles.push({ type: 'text', text: txt });
+  }
+  async function sendTextDedup(txt){
+    const key = normalizeForDedup(txt);
+    if(!key || sentTextsInBatch.has(key)) return false;
+    sentTextsInBatch.add(key);
+    await sendText(senderId, txt);
+    return true;
   }
   async function flushBubbles(logNote){
     for(let i = 0; i < bubbles.length; i++){
@@ -4332,20 +4403,25 @@ async function processChatBatch(senderId, items){
         await sendWelcomeSequence(senderId);
       } else if(b.type === 'review'){
         order.reviewFollowupSent = true;
-        await sendReviewSequence(senderId);
-      } else if(b.type === 'fabric_review'){
-        if(!sentTags.has('review_imgs_sent')){
-          sentTags.add('review_imgs_sent');
+        if(!reviewImgsSentInBatch){
+          reviewImgsSentInBatch = true;
           await sendReviewImagesOnly(senderId);
         }
-        await sendText(senderId, FABRIC_REPLY);
+        await sendTextDedup(TRUE_TO_PIC_REPLY);
+      } else if(b.type === 'fabric_review'){
+        order.reviewFollowupSent = true;
+        if(!reviewImgsSentInBatch){
+          reviewImgsSentInBatch = true;
+          await sendReviewImagesOnly(senderId);
+        }
+        await sendTextDedup(FABRIC_REPLY);
       } else if(b.type === 'images' && b.files){
         for(const fn of b.files){
           if(BASE_URL) await sendImage(senderId, BASE_URL + '/images/' + fn);
           await sleep(500);
         }
       } else if(b.type === 'text' && b.text){
-        await sendText(senderId, b.text);
+        await sendTextDedup(b.text);
       }
       if(i < bubbles.length - 1) await sleep(550);
     }
@@ -5096,12 +5172,7 @@ async function processChatBatch(senderId, items){
     } else if(isReviewOrTruePicQuestion(msg)){
       if(!sentTags.has('review')){
         sentTags.add('review');
-        if(sentTags.has('review_imgs_sent')){
-          addTextBubble('review_txt_only', TRUE_TO_PIC_REPLY);
-        } else {
-          sentTags.add('review_imgs_sent');
-          bubbles.push({ type: 'review' });
-        }
+        bubbles.push({ type: 'review' });
       }
       matchedFaqInMsg = true;
     }
@@ -5366,12 +5437,12 @@ async function processChatBatch(senderId, items){
     }
   }
 
-  // ถ้ามีแค่คำถาม FAQ ล้วนๆ ไม่มีข้อความสั่งซื้อ/ที่อยู่/จ่ายเงินค้างอยู่ -> ส่งคำตอบแยกก้อน + ดึงกลับขั้นตอนที่ค้าง (ข้อ 104)
+  // ถ้ามีแค่คำถาม FAQ ล้วนๆ ไม่มีข้อความสั่งซื้อ/ที่อยู่/จ่ายเงินค้างอยู่ -> ส่งคำตอบแยกก้อน + ดึงกลับขั้นตอนที่ค้างทุกครั้ง!
   if(unhandledTexts.length === 0){
     if(bubbles.length){
-      // ข้อ 104: ถ้าลูกค้าถามแทรกระหว่างค้างขั้นขอเบอร์/ที่อยู่/จ่ายเงิน ให้ดึงกลับด้วยก้อนที่ 2!
-      const isInterruptStage = ['await_phone','await_address_detail','await_address_image_confirm','await_address_correction','await_phone_confirm','await_transfer_slip'].includes(order.stage);
-      if(isInterruptStage && !hasActionableOrderOrFlow && !sentTags.has('welcome')){
+      const skipFollowupTags = sentTags.has('welcome') || sentTags.has('cancel_pre') || sentTags.has('cancel_done') || sentTags.has('choose_first') || sentTags.has('look_first') || sentTags.has('claim_missing') || sentTags.has('claim_defect') || sentTags.has('needs_admin_direct') || sentTrackingInBatch;
+      const isInterruptStage = PENDING_INTERRUPT_STAGES.includes(order.stage) && !order.declined;
+      if(isInterruptStage && !hasActionableOrderOrFlow && !skipFollowupTags){
         const followText = buildPendingStageFollowup(order);
         if(Array.isArray(followText)){
           for(let fi = 0; fi < followText.length; fi++){
@@ -5918,9 +5989,25 @@ async function processChatBatch(senderId, items){
     history.push({ role: 'user', text: userText }, { role: 'model', text: reply }); await saveState(senderId, state); return await sendText(senderId, reply);
   }
 
+  async function sendPendingFollowupAfterReply(){
+    if(!PENDING_INTERRUPT_STAGES.includes(order.stage) || order.declined) return [];
+    const follow = buildPendingStageFollowup(order);
+    const list = Array.isArray(follow) ? follow.filter(Boolean) : (follow ? [follow] : []);
+    const sent = [];
+    for(let fi = 0; fi < list.length; fi++){
+      await sleep(550);
+      if(await sendTextDedup(list[fi])) sent.push(list[fi]);
+    }
+    return sent;
+  }
+
   if(lower.includes('ราคา') && lower.includes('รวมส่ง')){
     const reply = 'ใช่จ้า';
-    history.push({ role: 'user', text: userText }, { role: 'model', text: reply }); await saveState(senderId, state); return await sendText(senderId, reply);
+    await sendTextDedup(reply);
+    const fSent = await sendPendingFollowupAfterReply();
+    history.push({ role: 'user', text: userText }, { role: 'model', text: [reply].concat(fSent).join(' / ') });
+    await saveState(senderId, state);
+    return;
   }
 
   // =========================================================================
@@ -5963,12 +6050,23 @@ async function processChatBatch(senderId, items){
     await sendText(senderId, HOLDING_ADMIN_REPLY);
     return;
   }
-  const aiParts = aiRaw.split('||').map(function(p){ return p.trim(); }).filter(Boolean);
-  history.push({ role: 'user', text: userText }, { role: 'model', text: aiParts.join(' / ') });
-  await saveState(senderId, state);
+  const rawAiParts = aiRaw.split('||').map(function(p){ return p.trim(); }).filter(Boolean);
+  const aiParts = [];
+  for(const part of rawAiParts){
+    const key = normalizeForDedup(part);
+    if(!key || sentTextsInBatch.has(key)) continue;
+    sentTextsInBatch.add(key);
+    aiParts.push(part);
+  }
   for(let k = 0; k < aiParts.length; k++){
     await sendText(senderId, aiParts[k]);
     if(k < aiParts.length - 1) await sleep(550);
+  }
+  const fSentAi = await sendPendingFollowupAfterReply();
+  const combinedAiModelLog = aiParts.concat(fSentAi).join(' / ');
+  if(combinedAiModelLog){
+    history.push({ role: 'user', text: userText }, { role: 'model', text: combinedAiModelLog });
+    await saveState(senderId, state);
   }
 }
 
