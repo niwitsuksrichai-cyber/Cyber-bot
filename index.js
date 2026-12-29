@@ -2659,11 +2659,11 @@ async function sendSlipToLineGroup(slipInfo, order, senderId, opts){
     const displayPhone = (order && order.phone) ? order.phone : '-';
     const displayProd = (order && order.qty) ? (formatCodesByProduct(order.codes, order.colors, order) + ' (' + order.qty + ' ชุด)') : '-';
     const caption = 'ชื่อเฟส: ' + custName
-      + '\nเบอร์: ' + displayPhone
-      + '\nสินค้า: ' + displayProd
-      + '\nยอดสลิป: ' + (slipAmt !== null ? (slipAmt + ' บาท') : 'อ่านไม่ออก')
+      + '\n\nเบอร์: ' + displayPhone
+      + '\n\nสินค้า: ' + displayProd
+      + '\n\nยอดสลิป: ' + (slipAmt !== null ? (slipAmt + ' บาท') : 'อ่านไม่ออก')
       + (expectedTotal > 0 ? (' | ยอดออเดอร์: ' + expectedTotal + ' บาท') : '')
-      + '\nบัญชีปลายทาง: ' + (slipInfo && slipInfo.recipientMatch ? 'ตรง (พิพัฒน์ รู้ประกอบกิจ) ✅' : ('ตรวจสอบอีกครั้ง (' + ((slipInfo && slipInfo.recipientText) || '-') + ')'));
+      + '\n\nบัญชีปลายทาง: ' + (slipInfo && slipInfo.recipientMatch ? 'ตรง (พิพัฒน์ รู้ประกอบกิจ) ✅' : ('ตรวจสอบอีกครั้ง (' + ((slipInfo && slipInfo.recipientText) || '-') + ')'));
 
     // ใช้ proxy-url ของ Render ก่อน (ลงท้าย .jpg/.png แน่นอน LINE ดึงรูปได้ 100% ไม่ติดบล็อก fbcdn) และมี fb-url เป็นตัวสำรอง
     const proxyUrl = (slipInfo && slipInfo.slipCacheId && TEMP_SLIP_CACHE.has(slipInfo.slipCacheId) && BASE_URL && /^https:\/\//i.test(BASE_URL)) ? (BASE_URL + '/slip-img/' + encodeURIComponent(slipInfo.slipCacheId)) : '';
@@ -4236,7 +4236,13 @@ async function processChatBatch(senderId, items){
       await saveState(senderId, state);
       await sendText(senderId, replyCheckSlip);
       if(!slipForwardedToLine){
-        const alertMsg = 'ชื่อเฟส: ' + (order.fbName || order.name || senderId) + '\nเบอร์: ' + (order.phone || '-') + '\nยอดสลิป: ' + (slip.amount !== null ? slip.amount + ' บาท' : 'อ่านไม่ออก') + ' | ยอดออเดอร์: ' + expectedTotal + ' บาท\nบัญชีปลายทาง: ' + (slip.recipientMatch ? 'ตรง (พิพัฒน์ รู้ประกอบกิจ) ✅' : 'ตรวจสอบอีกครั้ง (' + (slip.recipientText || '-') + ')');
+        const alertProd = (order && order.qty) ? (formatCodesByProduct(order.codes, order.colors, order) + ' (' + order.qty + ' ชุด)') : '-';
+        const alertMsg = 'ชื่อเฟส: ' + (order.fbName || order.name || senderId)
+          + '\n\nเบอร์: ' + (order.phone || '-')
+          + '\n\nสินค้า: ' + alertProd
+          + '\n\nยอดสลิป: ' + (slip.amount !== null ? slip.amount + ' บาท' : 'อ่านไม่ออก')
+          + (expectedTotal > 0 ? (' | ยอดออเดอร์: ' + expectedTotal + ' บาท') : '')
+          + '\n\nบัญชีปลายทาง: ' + (slip.recipientMatch ? 'ตรง (พิพัฒน์ รู้ประกอบกิจ) ✅' : 'ตรวจสอบอีกครั้ง (' + (slip.recipientText || '-') + ')');
         await sendLineAlert(alertMsg);
       }
       return;
