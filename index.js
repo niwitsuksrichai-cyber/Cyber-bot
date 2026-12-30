@@ -1449,11 +1449,13 @@ function formatOrderSummary(order){
   const total = order.total || calcOrderTotal(order).total || 0;
   const _cleanName = cleanName(order.name);
   const _cleanAddr = cleanAddress(order.address);
+  const fbNameClean = String((order && order.fbName) || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const fbPrefix = fbNameClean ? (fbNameClean + ' ') : '';
   const backupPrefix = order.phone2 ? ('เบอร์โทรสำรอง  ' + order.phone2 + ' ') : '';
   if(order.payment === 'transfer'){
-    return _cleanName + '\n' + (order.phone||'') + '\n' + _cleanAddr + '\n\n***' + backupPrefix + prod + ' รวม ' + order.qty + ' ชุด โอนเเล้ว' + '\nEnd';
+    return _cleanName + '\n' + (order.phone||'') + '\n' + _cleanAddr + '\n\n***' + fbPrefix + backupPrefix + prod + ' รวม ' + order.qty + ' ชุด โอนเเล้ว' + '\nEnd';
   }
-  return _cleanName + '\nCod ' + total + '\n' + (order.phone||'') + '\n' + _cleanAddr + '\n\n***' + backupPrefix + prod + ' รวม ' + order.qty + ' ชุด=' + total + '.-ปท' + '\nEnd';
+  return _cleanName + '\nCod ' + total + '\n' + (order.phone||'') + '\n' + _cleanAddr + '\n\n***' + fbPrefix + backupPrefix + prod + ' รวม ' + order.qty + ' ชุด=' + total + '.-ปท' + '\nEnd';
 }
 async function getState(senderId){
   const sid = String(senderId || '');
@@ -1522,7 +1524,9 @@ function schedulePhoneConfirmTimer(senderId, askedAt){
 async function trackPendingPhoneConfirm(senderId, order){
   const sid = String(senderId || '');
   if(!sid || !order) return;
-  const waiting = (order.stage === 'await_phone_confirm' || order.stage === 'await_backup_phone_after_call') && !order.declined;
+  // เฉพาะพื้นที่ห่างไกล: หากลูกค้าไม่ตอบรับเช็คเบอร์โทร ไม่ต้องนับเวลาและไม่ต้องสรุปงานอัตโนมัติ
+  const isRemoteOrder = !!(order.remote || isRemote(order.address || ''));
+  const waiting = (order.stage === 'await_phone_confirm' || order.stage === 'await_backup_phone_after_call') && !order.declined && !isRemoteOrder;
   if(waiting){
     if(!order.phoneConfirmAskedAt) order.phoneConfirmAskedAt = Date.now();
     const isNewOrChanged = PHONE_CONFIRM_DEADLINES.get(sid) !== order.phoneConfirmAskedAt;
@@ -1564,6 +1568,14 @@ async function finalizePendingPhoneConfirmIfDue(senderId, expectedAskedAt){
   try{
     const st = await getState(sid);
     const o = st.order || {};
+    const isRemoteOrder = !!(o.remote || isRemote(o.address || ''));
+    if(isRemoteOrder){
+      console.log('[PHONE-24H] Skipped remote area order (no auto-finalize) customer=' + sid);
+      await removePendingPhoneConfirm(sid);
+      o.phoneConfirmAskedAt = 0;
+      await saveState(sid, st, { silent: true });
+      return;
+    }
     const stillWaiting = (o.stage === 'await_phone_confirm' || o.stage === 'await_backup_phone_after_call') && !o.declined;
     if(!stillWaiting || !o.name || !o.phone || !o.address){
       await removePendingPhoneConfirm(sid);
@@ -3865,6 +3877,9 @@ async function finalizeCompletedOrder(senderId, state, userText, pageId, lineOpt
     order.address = await correctThaiAddressSpelling(order.address);
     order.addressSpellChecked = true;
   }
+  if(!order.fbName){
+    await getFacebookUserName(senderId, order, pageId || order.pageId || LAST_PAGE_ID);
+  }
   const summary = formatOrderSummary(order);
   await sendText(senderId, summary); await sleep(600);
   order.stage = 'done';
@@ -3957,7 +3972,9 @@ async function handleOneMessaging(messaging){
           if(oBackup.stage !== 'done'){
             oBackup.stage = 'await_backup_phone_after_call';
             oBackup.skipReviewFollowup = true;
-            if(!oBackup.phoneConfirmAskedAt) oBackup.phoneConfirmAskedAt = Date.now();
+            if(!(oBackup.remote || isRemote(oBackup.address || '')) && !oBackup.phoneConfirmAskedAt){
+              oBackup.phoneConfirmAskedAt = Date.now();
+            }
             console.log('[ADMIN-BACKUP-ASK] Waiting customer reply for backup phone customer=' + customerId);
           }
           await saveState(customerId, stBackup, { silent: true });
@@ -4498,6 +4515,9 @@ async function processChatBatch(senderId, items){
     const freeTxtS = order.qty >= 4 ? 'ส่งฟรีจ้า' : 'จ้า';
     if(wasDoneSwap && order.name && order.phone && order.address){
       // แก้ไขออเดอร์ที่ส่งเข้า LINE ไปแล้ว -> ส่งใบสรุปใหม่พร้อมป้ายเตือนยกเลิกอันก่อนหน้า
+      if(!order.fbName){
+        await getFacebookUserName(senderId, order, pageId || order.pageId || LAST_PAGE_ID);
+      }
       const updatedSum = formatOrderSummary(order);
       addTextBubble('swap_done', 'แก้ไขรหัสให้เรียบร้อยแล้วจ้าคุณพี่😘\n\n' + updatedSum);
       await flushBubbles('[แก้ไขออเดอร์หลังสรุปงาน] ' + updatedSum);
@@ -4520,6 +4540,9 @@ async function processChatBatch(senderId, items){
       clearReadFollowup(senderId);
       addTextBubble('cancel_done', 'ค่ะ');
       await flushBubbles('[ลูกค้าขอยกเลิกหลังสรุปงาน] ค่ะ');
+      if(!order.fbName){
+        await getFacebookUserName(senderId, order, pageId || order.pageId || LAST_PAGE_ID);
+      }
       await sendOrderToLineGroup(formatOrderSummary(order), order, { force: true, prefix: '⚠️ [ลูกค้าขอยกเลิกออเดอร์]' });
       return;
     }
